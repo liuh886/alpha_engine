@@ -420,7 +420,10 @@ test('strategy navigation reuses verified formal sections without loading them o
   await page.goto('/#/strategies');
   await strategy.click();
   await expect(page.getByRole('tablist', { name: 'Formal backtest evidence views' })).toBeVisible();
-  expect(sections).toHaveLength(8);
+  // Overview (/app) loads the four retained `trades` sections for the Today
+  // formal rebalance log. QQQ's trades section was already among the initial 8,
+  // so the second detail visit sees 3 additional trades (BYD, CN27, US).
+  expect(sections).toHaveLength(11);
   await page.getByRole('button', { name: 'Benchmark comparisons', exact: true }).click();
   await expect(page.getByText('Benchmarks & comparisons', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Search benchmarks', exact: true })).toBeVisible();
