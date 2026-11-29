@@ -72,6 +72,7 @@ import {
   type RelatedHoldingState,
 } from '@/lib/related-entities';
 import { RelatedModelsPanel } from '@/components/workspace/RelatedModelsPanel';
+import { PoolStanding } from '@/components/security/PoolStanding';
 import { securityMarkers, unmatchedMarkerEvents, type SecurityMarker } from '@/lib/security-markers';
 import {
   formatEventAction,
@@ -1040,6 +1041,8 @@ export function SecurityHistory({
     </EntityChartPanel>
 
       <EntityEvidenceSections label="Instrument evidence">
+        <PoolStanding evidence={evidence} />
+
         {showRoleContext && <EntityRoleContext evidence={evidence} />}
 
         {showModelLedger && (
