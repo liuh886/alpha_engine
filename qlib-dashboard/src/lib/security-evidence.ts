@@ -15,6 +15,8 @@ export interface SecuritySymbol {
   source_sha256: string; source_instruments: string[];
   /** Governed catalog roles; the only source of index/reference classification. */
   roles: string[];
+  /** Published count of formal model events; null when the catalog omits it. */
+  formal_event_count?: number | null;
 }
 interface FormalBinding { model_version_id: string; run_id: string; bundle_id: string }
 export interface SecurityCatalog {
@@ -28,6 +30,8 @@ export interface SecurityEvidence {
   source_sha256: string; provider_manifest_sha256: string;
   bars: SecurityBar[]; events: SecurityEvent[]; bindings: FormalBinding[];
   roles: string[]; benchmark: string | null;
+  /** Published count of formal model events; null when the catalog omits it. */
+  formal_event_count?: number | null;
   /** Every governed catalog alias for this instrument, in catalog order. */
   source_instruments?: string[];
 }
@@ -61,6 +65,13 @@ function hash(value: unknown): string {
   const result = text(value);
   if (!/^[a-f0-9]{64}$/.test(result)) throw new Error('Invalid security evidence digest.');
   return result;
+}
+function eventCount(value: unknown): number | null {
+  if (value === undefined) return null;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new Error('Invalid security formal event count.');
+  }
+  return value;
 }
 function date(value: unknown): string {
   const result = text(value);
@@ -99,6 +110,7 @@ export function parseSecurityCatalog(value: unknown, market: 'us' | 'cn'): Secur
       sha256: hash(row.sha256), source_sha256: hash(row.source_sha256),
       source_instruments: array(row.source_instruments).map(text),
       roles: Array.isArray(row.roles) ? row.roles.map(text) : [],
+      formal_event_count: eventCount(row.formal_event_count),
     };
   });
   if (new Set(symbols.map(row => row.symbol)).size !== symbols.length) throw new Error('Duplicate security identity.');
@@ -157,7 +169,8 @@ export function parseSecurityEvidence(value: unknown, catalog: SecurityCatalog, 
   });
   return { market: catalog.market, symbol: symbol.symbol, name: symbol.name, cutoff, bars, events,
     source_sha256: symbol.source_sha256, provider_manifest_sha256: catalog.provider_manifest_sha256, bindings: catalog.formal_bindings,
-    roles: symbol.roles, benchmark: catalog.benchmark, source_instruments: [...symbol.source_instruments] };
+    roles: symbol.roles, benchmark: catalog.benchmark, formal_event_count: symbol.formal_event_count,
+    source_instruments: [...symbol.source_instruments] };
 }
 
 /**

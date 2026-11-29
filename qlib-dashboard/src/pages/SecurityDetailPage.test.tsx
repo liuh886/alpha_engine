@@ -203,6 +203,7 @@ const symbolRecord = (market: 'us' | 'cn', symbol: string, name: string, roles: 
   source_sha256: 'd'.repeat(64),
   source_instruments: [symbol],
   roles,
+  formal_event_count: null,
 });
 
 const usSymbols = [

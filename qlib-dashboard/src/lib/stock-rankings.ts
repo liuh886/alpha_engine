@@ -199,3 +199,72 @@ export function rankStockRows(
 function symbolOrder(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
+
+/** A measured cross-sectional position for one symbol and horizon. */
+export interface RankPositionPresent {
+  present: true;
+  period: StockRankingPeriod;
+  rank: number;
+  total: number;
+  /**
+   * Share of measured pool entries ranked below this symbol, 0–100
+   * (100 = top of the measured cross-section). Rounded to one decimal.
+   */
+  percentile: number;
+  value: number;
+  row: StockRankingRow;
+}
+
+/** An explicit absence: the symbol or this horizon is not ranked. */
+export interface RankPositionAbsent {
+  present: false;
+  period: StockRankingPeriod;
+  reason: string;
+}
+
+export type RankPosition = RankPositionPresent | RankPositionAbsent;
+
+function roundPercentile(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * Resolve one instrument's displayed standing in a published projection using
+ * the exact ordering `rankStockRows` renders. A symbol outside the projection
+ * or a horizon without a measured return gets an explicit reason instead of a
+ * borrowed, interpolated or default rank. `total` counts only entries with a
+ * measured return for the selected horizon, so an absent cell cannot inflate
+ * the percentile denominator.
+ */
+export function rankPositionFor(
+  projection: StockRankingsProjection,
+  symbol: string,
+  period: StockRankingPeriod,
+): RankPosition {
+  const row = projection.rows.find(candidate => candidate.symbol === symbol);
+  if (!row) {
+    return {
+      present: false,
+      period,
+      reason: `This instrument is not in the published ${STOCK_RANKING_MARKET_LABELS[projection.market]} selected-pool ranking.`,
+    };
+  }
+  const selected = row.returns[period];
+  if (selected.value === null) {
+    const label = formatStockRankingPeriod(period);
+    return {
+      present: false,
+      period,
+      reason: selected.reason
+        ? `No measured ${label} return is published for this instrument: ${selected.reason}`
+        : `No measured ${label} return is published for this instrument.`,
+    };
+  }
+  const ranked = rankStockRows(projection, period, projection.rows.length)
+    .filter(entry => entry.selected.value !== null);
+  const index = ranked.findIndex(entry => entry.symbol === symbol);
+  const total = ranked.length;
+  const rank = index + 1;
+  const percentile = total <= 1 ? 100 : roundPercentile(((total - rank) / (total - 1)) * 100);
+  return { present: true, period, rank, total, percentile, value: selected.value, row };
+}

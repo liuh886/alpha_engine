@@ -282,6 +282,42 @@ test('compare mode indexes any same-market entity on one exact common window', a
   expect(errors).toEqual([]);
 });
 
+test('instrument detail states selected-pool standing and explicit absence', async ({ page }) => {
+  const rankingRequests: string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('/data/stock-rankings/')) rankingRequests.push(request.url());
+  });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+
+  await page.goto('/#/securities/us/AAPL');
+  await expect(page.getByTestId('entity-title')).toContainText('AAPL');
+  const panel = page.getByTestId('security-pool-standing');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId('pool-standing-membership')).toHaveText('Selected pool candidate');
+  await expect(panel.getByTestId('pool-formal-events')).toHaveText(/^\d+$/);
+  await expect(panel.getByTestId('pool-rank-1m')).toHaveText(/^\d+ of \d+$/);
+  await expect(panel.getByTestId('pool-percentile-1m')).toHaveText(/^\d+(st|nd|rd|th) percentile$/);
+  await expect(panel.getByTestId('pool-ranking-cutoff')).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+  await expect(panel.getByTestId('pool-standing-absent')).toHaveCount(0);
+
+  await page.goto('/#/securities/us/QQQ');
+  await expect(page.getByTestId('entity-title')).toContainText('QQQ');
+  const benchmarkPanel = page.getByTestId('security-pool-standing');
+  await expect(benchmarkPanel.getByTestId('pool-standing-membership')).toHaveText('Market benchmark');
+  await expect(benchmarkPanel.getByText('Benchmark context, not a selected-pool candidate.')).toBeVisible();
+  await expect(benchmarkPanel.getByTestId('pool-standing-absent')).toHaveText(
+    /not in the published US selected-pool ranking/,
+  );
+  await expect(benchmarkPanel.getByTestId('pool-standing-absent')).toHaveText(/No rank or percentile is assigned/);
+  await expect(benchmarkPanel.getByTestId('pool-rank-1m')).toHaveCount(0);
+
+  // US instrument pages never read the CN ranking projection.
+  expect(rankingRequests.length).toBeGreaterThan(0);
+  expect(rankingRequests.every(url => url.endsWith('/data/stock-rankings/us.json'))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('compare mode states the indexed-strength trade-off and offers an obvious exit', async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));

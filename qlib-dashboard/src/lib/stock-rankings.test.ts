@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   STOCK_RANKING_PERIODS,
   parseStockRankingsProjection,
+  rankPositionFor,
   rankStockRows,
   stockRankingHref,
   type StockRankingsProjection,
@@ -107,5 +108,52 @@ describe('stock ranking order and links', () => {
     expect(ranked[0].staleDays).toBe(43);
     expect(ranked[1].stale).toBe(false);
     expect(ranked[0].selected.value).toBe(0.3);
+  });
+});
+
+describe('rank position for one instrument', () => {
+  it('matches the displayed highlight order and percentile edges', () => {
+    const parsed = projection();
+    // Measured entries only: CCC (rank 1), AAA (rank 2), BBB (rank 3).
+    const top = rankPositionFor(parsed, 'CCC', '1m');
+    expect(top).toMatchObject({ present: true, rank: 1, total: 3, percentile: 100 });
+    const middle = rankPositionFor(parsed, 'AAA', '1m');
+    expect(middle).toMatchObject({ present: true, rank: 2, total: 3, percentile: 50 });
+    const last = rankPositionFor(parsed, 'BBB', '1m');
+    expect(last).toMatchObject({ present: true, rank: 3, total: 3, percentile: 0 });
+    if (middle.present) expect(middle.value).toBe(0.05);
+  });
+
+  it('states an explicit reason for a symbol outside the projection', () => {
+    const absent = rankPositionFor(projection(), 'QQQ', '1m');
+    expect(absent.present).toBe(false);
+    if (!absent.present) {
+      expect(absent.reason).toMatch(/not in the published US selected-pool ranking/);
+    }
+  });
+
+  it('states the horizon reason instead of assigning a rank to an unmeasured cell', () => {
+    const absent = rankPositionFor(projection(), 'DDD', '1m');
+    expect(absent.present).toBe(false);
+    if (!absent.present) {
+      expect(absent.reason).toContain('No measured 1M return');
+      expect(absent.reason).toContain('Only 1 observation');
+    }
+  });
+
+  it('reports the 100th percentile for the only measured entry', () => {
+    const parsed = parseStockRankingsProjection(payload([row('SOLO', 0.4)]), 'us');
+    expect(rankPositionFor(parsed, 'SOLO', '1m')).toMatchObject({
+      present: true, rank: 1, total: 1, percentile: 100,
+    });
+  });
+
+  it('keeps the CN projection and its absence reason market-isolated', () => {
+    const parsed = projection('cn');
+    const present = rankPositionFor(parsed, 'CCC', '1m');
+    expect(present).toMatchObject({ present: true, rank: 1, total: 3, percentile: 100 });
+    const absent = rankPositionFor(parsed, 'AAPL', '1m');
+    expect(absent.present).toBe(false);
+    if (!absent.present) expect(absent.reason).toContain('China selected-pool ranking');
   });
 });

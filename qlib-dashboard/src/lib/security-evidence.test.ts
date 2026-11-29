@@ -34,6 +34,29 @@ describe('instrument history evidence', () => {
     expect(() => resolveSecurity(catalog(), 'us:002594')).toThrow(/no published price history/);
     expect(() => parseSecurityCatalog({ ...catalog(), ...boundary, evidence_type: 'market_evidence_catalog', symbols: [{ ...symbol, path: '../other.json' }] }, 'cn')).toThrow(/identity/);
   });
+  it('carries the published formal event count and catalog roles into evidence', () => {
+    const countedCatalog = parseSecurityCatalog({
+      ...boundary, market: 'cn', evidence_type: 'market_evidence_catalog', cutoff: '2026-03-01',
+      provider_manifest_sha256: sha, formal_bindings: [binding],
+      symbols: [{ ...symbol, roles: ['selected_pool_candidate'], formal_event_count: 36 }],
+    }, 'cn');
+    expect(countedCatalog.symbols[0].formal_event_count).toBe(36);
+    expect(countedCatalog.symbols[0].roles).toEqual(['selected_pool_candidate']);
+
+    const value = parseSecurityEvidence(payload(), countedCatalog, countedCatalog.symbols[0]);
+    expect(value.formal_event_count).toBe(36);
+    expect(value.roles).toEqual(['selected_pool_candidate']);
+
+    // A catalog that omits the count yields an explicit null, not a zero.
+    expect(catalog().symbols[0].formal_event_count).toBeNull();
+    for (const formal_event_count of [-1, 1.5, '36']) {
+      expect(() => parseSecurityCatalog({
+        ...boundary, market: 'cn', evidence_type: 'market_evidence_catalog', cutoff: '2026-03-01',
+        provider_manifest_sha256: sha, formal_bindings: [binding],
+        symbols: [{ ...symbol, formal_event_count }],
+      }, 'cn')).toThrow(/formal event count/);
+    }
+  });
   it('rejects conflicting aliases instead of substituting an instrument', () => {
     const source = catalog();
     source.symbols.push({ ...symbol, symbol: 'OTHER', instrument_id: 'cn:OTHER' });
