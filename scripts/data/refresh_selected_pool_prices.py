@@ -38,6 +38,7 @@ from src.data.symbol_identity import (
 )
 from src.data.validation.schema import validate_market_data
 from src.research.selected_pool_guard import resolve_selected_pool
+from src.research.us87_price_integrity import FACTOR_TOLERANCE, SCALE_FACTORS
 
 REGISTRY = Path("configs/pools/selected_pool_registry_v1.yaml")
 LIFECYCLE_REGISTRY = Path(
@@ -401,6 +402,43 @@ def _fetch_with_retries(
             )
             time.sleep(delay)
     return last_response, combined_attempts
+
+
+def _adjustment_basis_changed(
+    *,
+    source_path: Path,
+    fetched: pd.DataFrame,
+    at: pd.Timestamp,
+    symbol: str,
+) -> bool:
+    """Detect a vendor adjustment-basis change at an incremental seed boundary.
+
+    The governed seed is an immutable snapshot of the vendor's adjusted history.
+    A split after that snapshot re-bases the vendor's entire history, so a fresh
+    incremental tail no longer reconciles with the seed. Splicing the two bases
+    fabricates a >=3:1 discontinuity that the US price-integrity audit correctly
+    rejects. Compare the exact overlap session with the audit's own scale
+    predicate so only a suspected split triggers a full-history rebuild.
+    """
+
+    try:
+        governed = _normalize_frame(pd.read_csv(source_path), symbol=symbol)
+        tail = _normalize_frame(fetched, symbol=symbol)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    old = governed.loc[governed["date"] == at, "close"]
+    new = tail.loc[tail["date"] == at, "close"]
+    if len(old) != 1 or len(new) != 1:
+        return False
+    old_close = float(old.iloc[0])
+    new_close = float(new.iloc[0])
+    if old_close <= 0.0 or new_close <= 0.0:
+        return False
+    ratio = new_close / old_close
+    factor = max(ratio, 1.0 / ratio)
+    return any(
+        abs(factor / scale - 1.0) <= FACTOR_TOLERANCE for scale in SCALE_FACTORS
+    )
 
 
 def _source_needs_refresh(audit: dict[str, Any], *, cutoff: str) -> bool:
@@ -809,7 +847,25 @@ def refresh_selected_pool_prices(
                 and response.ok and response.result is not None
                 and response.result.provider == "yfinance"
             )
-            if full_history_fallback:
+            # A split after the seed snapshot re-bases the vendor's whole
+            # adjusted history; an incremental tail then no longer reconciles
+            # with the seed. Rebuild from the same vendor's full history instead
+            # of merging incompatible price bases.
+            basis_repair = (
+                not full_history_fallback
+                and incremental
+                and market_key == "us"
+                and response.ok and response.result is not None
+                and str(response.result.provider or "").strip().lower() == "yfinance"
+                and _adjustment_basis_changed(
+                    source_path=source_path,
+                    fetched=response.result.df,
+                    at=pd.Timestamp(fetch_start),
+                    symbol=symbol,
+                )
+            )
+            full_history_rebuild = full_history_fallback or basis_repair
+            if full_history_rebuild:
                 # Formal auxiliary Yahoo admission requires a complete source
                 # vintage. Never label a seed+tail merge as a full refresh.
                 if fetch_start != start:
@@ -859,7 +915,7 @@ def refresh_selected_pool_prices(
                     provider_symbol=response.result.provider_symbol,
                 )
                 fetched = _normalize_frame(response.result.df, symbol=symbol)
-                if (incremental or full_history_fallback) and not fetched["date"].eq(pd.Timestamp(cutoff)).any():
+                if (incremental or full_history_rebuild) and not fetched["date"].eq(pd.Timestamp(cutoff)).any():
                     retained = _retain_stale_source(
                         source_path=source_path, output_path=output_path,
                         symbol=symbol, market=market_key, start=start,
@@ -876,7 +932,7 @@ def refresh_selected_pool_prices(
                     start=fetch_start,
                     cutoff=cutoff,
                 )
-                if full_history_fallback and audit.get("status") == "ready":
+                if full_history_rebuild and audit.get("status") == "ready":
                     seeded = _normalize_frame(pd.read_csv(source_path), symbol=symbol)
                     seeded = seeded.loc[seeded["date"].between(pd.Timestamp(start), pd.Timestamp(cutoff))]
                     if not set(seeded["date"]).issubset(set(fetched["date"])):
@@ -994,7 +1050,7 @@ def refresh_selected_pool_prices(
                 "symbol": symbol,
                 "action": (
                     "fetched_full_refresh"
-                    if full_refresh or full_history_fallback
+                    if full_refresh or full_history_rebuild
                     else (
                         "fetched_incremental_update"
                         if incremental
@@ -1010,6 +1066,8 @@ def refresh_selected_pool_prices(
                 "last_date": frame["date"].max().date().isoformat(),
                 "attempts": attempt_rows,
             }
+            if basis_repair:
+                success_record["adjustment_basis_repair"] = True
             if response.result.provenance is not None:
                 success_record["source_provenance"] = response.result.provenance
             records.append(success_record)

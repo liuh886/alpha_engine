@@ -90,9 +90,11 @@ class FakeRouter:
 
 
 class SequenceRouter:
-    def __init__(self, frames: list[pd.DataFrame]) -> None:
+    def __init__(self, frames: list[pd.DataFrame], provider: str = "fake") -> None:
         self.frames = list(frames)
+        self.provider = provider
         self.calls = 0
+        self.requests: list[tuple[str, str, str | None]] = []
 
     def fetch_daily_bars(
         self,
@@ -107,9 +109,10 @@ class SequenceRouter:
         del validate, prefer_complete_end
         frame = self.frames[min(self.calls, len(self.frames) - 1)].copy()
         self.calls += 1
+        self.requests.append((symbol, start, end))
         return RouterResponse(
             result=FetchResult(
-                provider="fake",
+                provider=self.provider,
                 symbol=symbol,
                 market=market,
                 start=start,
@@ -454,6 +457,148 @@ def test_incremental_refresh_extends_governed_history_to_cutoff(
     assert float(merged.loc[merged["date"] == "2021-01-05", "factor"].iloc[0]) == 2.0
     assert payload["stale_symbols"] == []
     assert payload["all_sources_current"] is True
+
+
+def _prepare_us_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, symbols: tuple[str, ...] = ("CRWD",)
+) -> Path:
+    pool = tmp_path / "pool.yaml"
+    pool.write_text(
+        yaml.safe_dump(
+            {
+                "market": "us",
+                "candidate_count": len(symbols),
+                "symbols": list(symbols),
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        module,
+        "resolve_selected_pool",
+        lambda *args, **kwargs: SimpleNamespace(
+            pool_id="test_us_pool",
+            pool_spec=pool,
+        ),
+    )
+    monkeypatch.setattr(
+        module,
+        "build_market_provider",
+        lambda **kwargs: {"provider_identity_sha256": "c" * 64},
+    )
+    monkeypatch.setattr(module, "_terminal_listing_contracts", lambda *args: {})
+    return pool
+
+
+def _rescale(frame: pd.DataFrame, factor: float) -> pd.DataFrame:
+    scaled = frame.copy()
+    for column in ("open", "high", "low", "close", "amount"):
+        scaled[column] = scaled[column] * factor
+    return scaled
+
+
+def test_adjustment_basis_change_uses_integrity_scale_predicate(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "CRWD.csv"
+    seed = _frame()
+    _write_csv(source, seed)
+    at = pd.Timestamp("2021-01-05")
+    split_tail = _rescale(seed.tail(1), 0.25)
+    dividend_tail = _rescale(seed.tail(1), 0.99)
+
+    assert module._adjustment_basis_changed(
+        source_path=source, fetched=split_tail, at=at, symbol="CRWD"
+    ) is True
+    assert module._adjustment_basis_changed(
+        source_path=source, fetched=dividend_tail, at=at, symbol="CRWD"
+    ) is False
+    assert module._adjustment_basis_changed(
+        source_path=source, fetched=seed.tail(1), at=pd.Timestamp("2021-01-06"), symbol="CRWD"
+    ) is False
+
+
+def test_incremental_refresh_rebuilds_full_history_after_split_rebase(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A split after the seed snapshot must refetch the vendor's full history."""
+
+    _prepare_us_contract(tmp_path, monkeypatch)
+    source = tmp_path / "source"
+    old_full = _frame(dates=("2021-01-04", "2021-01-05", "2021-01-06"))
+    seed = old_full.iloc[:2].reset_index(drop=True)
+    _write_csv(source / "CRWD.csv", seed)
+    _write_csv(source / "QQQ.csv", old_full)
+    repaired_full = _rescale(old_full, 0.25)
+    incremental_tail = repaired_full.iloc[1:].reset_index(drop=True)
+    router = SequenceRouter(
+        [incremental_tail, repaired_full], provider="yfinance"
+    )
+    output = tmp_path / "output"
+
+    payload = module.refresh_selected_pool_prices(
+        root=tmp_path,
+        market="us",
+        source_csv_dir=source,
+        output_root=output,
+        start="2021-01-01",
+        cutoff="2021-01-06",
+        router=router,  # type: ignore[arg-type]
+        max_rounds=1,
+    )
+
+    # First the incremental tail is detected as a new adjustment basis; the
+    # rebuild then fetches the full history from the same vendor.
+    assert router.requests == [
+        ("CRWD", "2021-01-05", "2021-01-06"),
+        ("CRWD", "2021-01-01", "2021-01-06"),
+    ]
+    record = next(row for row in payload["records"] if row["symbol"] == "CRWD")
+    assert record["action"] == "fetched_full_refresh"
+    assert record["adjustment_basis_repair"] is True
+    assert record["first_date"] == "2021-01-04"
+    assert record["last_date"] == "2021-01-06"
+    assert payload["status"] == "selected_pool_price_refresh_ready"
+    assert payload["stale_symbols"] == []
+
+    merged = pd.read_csv(output / "data" / "csv_source" / "CRWD.csv")
+    assert merged["date"].tolist() == ["2021-01-04", "2021-01-05", "2021-01-06"]
+    # The seed must be replaced by the vendor's consistent post-split basis,
+    # never spliced: 10.5 * 0.25 and 11.5 * 0.25, not the old 11.5 seed close.
+    assert merged["close"].tolist() == [2.625, 2.875, 3.125]
+
+
+def test_incremental_refresh_keeps_small_dividend_basis_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sub-split adjustment drift must stay on the governed incremental path."""
+
+    _prepare_us_contract(tmp_path, monkeypatch)
+    source = tmp_path / "source"
+    old_full = _frame(dates=("2021-01-04", "2021-01-05", "2021-01-06"))
+    _write_csv(source / "CRWD.csv", old_full.iloc[:2].reset_index(drop=True))
+    _write_csv(source / "QQQ.csv", old_full)
+    drifted_tail = _rescale(old_full.iloc[1:], 0.99).reset_index(drop=True)
+    router = SequenceRouter([drifted_tail], provider="yfinance")
+    output = tmp_path / "output"
+
+    payload = module.refresh_selected_pool_prices(
+        root=tmp_path,
+        market="us",
+        source_csv_dir=source,
+        output_root=output,
+        start="2021-01-01",
+        cutoff="2021-01-06",
+        router=router,  # type: ignore[arg-type]
+        max_rounds=1,
+    )
+
+    assert router.requests == [("CRWD", "2021-01-05", "2021-01-06")]
+    record = next(row for row in payload["records"] if row["symbol"] == "CRWD")
+    assert record["action"] == "fetched_incremental_update"
+    assert "adjustment_basis_repair" not in record
 
 
 @pytest.mark.parametrize("mismatch", [None, "price", "factor", "volume", "missing_overlap", "early_history", "same_source_retry", "all_lag", "all_before_seed"])
