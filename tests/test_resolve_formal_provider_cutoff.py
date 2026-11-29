@@ -87,6 +87,7 @@ def test_published_cutoff_short_circuits_without_any_network(monkeypatch) -> Non
     assert payload["status"] == "current"
     assert payload["effective_cutoff"] == "2026-08-28"
     assert payload["watermark_source"] == "published_catalog"
+    assert payload["lagging_symbols"] == []
     assert payload["blocker"] is None
     assert router.requests == []
 
@@ -164,6 +165,7 @@ def test_resolver_marks_complete_requested_cutoff_current(monkeypatch) -> None:
     assert payload["status"] == "current"
     assert payload["effective_cutoff"] == "2026-08-28"
     assert payload["effective_seed_cutoff"] == "2026-08-27"
+    assert payload["lagging_symbols"] == []
     assert payload["blocker"] is None
 
 
@@ -333,6 +335,14 @@ def test_cn_probe_lowers_cutoff_when_strategy_symbol_lags(
     assert payload["observed_cutoff"] == "2026-08-31"
     assert payload["member_watermarks"]["002156"] == "2026-08-30"
     assert payload["effective_cutoff"] == "2026-08-30"
+    # Every member below the requested session is named, including the
+    # market-wide one-session lag; 002156 is the extra session behind.
+    assert {
+        "symbol": "002156",
+        "watermark": "2026-08-30",
+        "requested": "2026-09-01",
+    } in payload["lagging_symbols"]
+    assert all(row["watermark"] < "2026-09-01" for row in payload["lagging_symbols"])
     assert payload["blocker"] is None
 
 
@@ -426,4 +436,34 @@ def test_terminal_symbols_never_block_the_probe(monkeypatch) -> None:
 
     assert payload["status"] == "current"
     assert payload["effective_cutoff"] == "2026-09-09"
+    assert payload["blocker"] is None
+
+
+def test_us_resolver_names_the_lagging_selected_member(monkeypatch) -> None:
+    """One lagging selected name must be visible, not only lower the cutoff."""
+
+    import scripts.data.resolve_formal_provider_cutoff as module
+
+    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+
+    class SndkLagRouter(FakeRouter):
+        def fetch_daily_bars(self, *, symbol: str, **kwargs):
+            if symbol == "SNDK":
+                self.frame = _frame("2026-11-18", "2026-11-19")
+            else:
+                self.frame = _frame("2026-11-18", "2026-11-20")
+            return super().fetch_daily_bars(symbol=symbol, **kwargs)
+
+    payload = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-11-20",
+        seed_cutoff="2026-11-19",
+        router=SndkLagRouter(None),  # type: ignore[arg-type]
+    )
+
+    assert payload["status"] == "delayed"
+    assert payload["effective_cutoff"] == "2026-11-19"
+    assert payload["lagging_symbols"] == [
+        {"symbol": "SNDK", "watermark": "2026-11-19", "requested": "2026-11-20"}
+    ]
     assert payload["blocker"] is None

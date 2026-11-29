@@ -593,6 +593,15 @@ jobs:
         with:
           path: artifacts/formal-refresh/provider-${{ matrix.market }}
           key: ${{ steps.contract.outputs.cache_key }}-governed
+      - name: Transfer provider readiness
+        if: steps.provider_cache.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: formal-provider-readiness-${{ matrix.market }}-${{ github.run_id }}
+          path: artifacts/formal-refresh/provider-${{ matrix.market }}-readiness.json
+          overwrite: true
+          if-no-files-found: warn
+          retention-days: 7
       - name: Transfer verified provider
         uses: actions/upload-artifact@v6
         with:
@@ -856,6 +865,13 @@ jobs:
         with:
           name: formal-refresh-plan-${{ github.run_id }}
           path: artifacts/formal-refresh/plan
+      - name: Download provider readiness
+        continue-on-error: true
+        uses: actions/download-artifact@v6
+        with:
+          pattern: formal-provider-readiness-*-${{ github.run_id }}
+          path: artifacts/formal-refresh
+          merge-multiple: true
       - name: Download private strategy result bindings
         if: needs.plan.outputs.refresh_required == 'true'
         uses: actions/download-artifact@v6
@@ -1296,6 +1312,7 @@ jobs:
           PUBLICATION_DELTA_STATUS: ${{ steps.effective_delta.outputs.status }}
         with:
           script: |
+            const fs = require('fs');
             const marker = '<!-- reviewed-formal-backtest-refresh -->';
             const prNumber = process.env.PR_NUMBER || '';
             const mergeSha = process.env.REVIEWED_MERGE_SHA || '';
@@ -1319,6 +1336,20 @@ jobs:
                 && process.env.CN_CUTOFF < process.env.EXPECTED_CN_CUTOFF)
             );
             const status = failed ? 'blocked' : providerDelayed ? 'delayed' : 'current';
+            const laggingMembers = [];
+            for (const market of ['us', 'cn']) {
+              const path = `artifacts/formal-refresh/provider-${market}-readiness.json`;
+              if (!fs.existsSync(path)) continue;
+              try {
+                const readiness = JSON.parse(fs.readFileSync(path, 'utf8'));
+                for (const row of readiness.lagging_symbols || []) {
+                  laggingMembers.push(`${row.symbol}@${row.watermark}`);
+                }
+              } catch {}
+            }
+            const laggingLine = laggingMembers.length
+              ? `- lagging_members: ${laggingMembers.join(', ')}`
+              : null;
             const body = [
               marker,
               '',
@@ -1326,6 +1357,7 @@ jobs:
               '',
               `- **US expected / provider cutoff**: \`${process.env.EXPECTED_US_CUTOFF || 'unresolved'} / ${process.env.US_CUTOFF || 'unresolved'}\``,
               `- **CN expected / provider cutoff**: \`${process.env.EXPECTED_CN_CUTOFF || 'unresolved'} / ${process.env.CN_CUTOFF || 'unresolved'}\``,
+              ...(laggingLine ? [laggingLine] : []),
               `- **Workflow run**: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               `- **Review PR**: ${prNumber ? `#${prNumber}` : 'none'}`,
               `- **Reviewed merge SHA**: ${mergeSha ? `\`${mergeSha}\`` : 'none'}`,

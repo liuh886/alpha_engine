@@ -176,6 +176,7 @@ def resolve_formal_provider_cutoff(
                 "published_cutoff": published,
                 "watermark_source": "published_catalog",
                 "member_watermarks": {},
+                "lagging_symbols": [],
                 "terminal_excluded_symbols": [],
                 "effective_cutoff": requested,
                 "effective_seed_cutoff": _previous_completed(market_key, requested),
@@ -226,9 +227,9 @@ def resolve_formal_provider_cutoff(
     # Strategy-critical members gate the cutoff: blessing a session the
     # strategies cannot consume melts the market build downstream. The
     # watermark read is vendor-independent (dates only), so fallback vendors
-    # stay representative even when their adjustment differs.
-    # (US has no strategy pool file: its floor stays the benchmark watermark,
-    # preserving benchmark-only behavior there.)
+    # stay representative even when their adjustment differs. Both markets
+    # gate on their full member set: CN through its strategy pool, US through
+    # the selected 87-name universe.
     repository_root = Path(__file__).resolve().parents[2]
     probe_symbols = [
         symbol
@@ -268,11 +269,17 @@ def resolve_formal_provider_cutoff(
         }
     member_floor = min([observed] + [str(mark) for mark in watermarks.values() if mark])
     effective = min(member_floor, requested)
+    lagging = [
+        {"symbol": symbol, "watermark": str(mark), "requested": requested}
+        for symbol, mark in sorted(watermarks.items())
+        if mark is not None and str(mark) < requested
+    ]
     return {
         **base,
         "status": "current" if effective == requested else "delayed",
         "observed_cutoff": observed,
         "member_watermarks": watermarks,
+        "lagging_symbols": lagging,
         "terminal_excluded_symbols": terminal_excluded,
         "effective_cutoff": effective,
         "effective_seed_cutoff": _previous_completed(market_key, effective),
@@ -307,12 +314,16 @@ def main() -> int:
     if payload["status"] == "blocked":
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 1
+    lagging_members = ", ".join(
+        f"{row['symbol']}@{row['watermark']}" for row in payload["lagging_symbols"]
+    )
     _write_github_output(
         args.github_output,
         {
             "provider_status": str(payload["status"]),
             "effective_cutoff": str(payload["effective_cutoff"]),
             "effective_seed_cutoff": str(payload["effective_seed_cutoff"]),
+            "lagging_members": lagging_members,
         },
     )
     print(json.dumps(payload, indent=2, sort_keys=True))
