@@ -417,6 +417,9 @@ test('strategy navigation reuses verified formal sections without loading them o
   expect(sections).toHaveLength(8);
   expect(sections.filter(path => path.endsWith('/performance.json'))).toHaveLength(1);
   await page.getByRole('main').getByRole('link', { name: 'Overview', exact: true }).click();
+  const rebalanceLog = page.getByRole('region', { name: 'Formal rebalance change log' });
+  await expect(rebalanceLog).toBeVisible();
+  await expect(rebalanceLog).toHaveAttribute('aria-busy', 'false');
   await page.goto('/#/strategies');
   await strategy.click();
   await expect(page.getByRole('tablist', { name: 'Formal backtest evidence views' })).toBeVisible();
