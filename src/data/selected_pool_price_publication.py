@@ -44,12 +44,14 @@ _LIST_SOURCE_KEYS = {
     "terminal_history_symbols", "unresolved_stale_symbols",
 }
 _RECORD_KEYS = {
-    "action", "attempts", "first_date", "identity_contract", "last_date", "output_sha256",
-    "promotion_status", "provider", "provider_contract", "provider_symbol", "rows",
-    "source_path", "source_provenance", "source_sha256", "stale_reason", "symbol",
-    "terminal_lifecycle",
+    "action", "adjustment_basis_repair", "attempts", "first_date", "identity_contract",
+    "last_date", "output_sha256", "promotion_status", "provider", "provider_contract",
+    "provider_symbol", "rows", "source_path", "source_provenance", "source_sha256",
+    "stale_reason", "symbol", "terminal_lifecycle",
 }
-_PUBLICATION_RECORD_FIELDS = _RECORD_KEYS - {"action", "attempts", "provider_contract"}
+_PUBLICATION_RECORD_FIELDS = _RECORD_KEYS - {
+    "action", "adjustment_basis_repair", "attempts", "provider_contract",
+}
 _ATTEMPT_KEYS = {
     "circuit_breaker_open", "cutoff_complete", "error", "first_date", "independent_group",
     "last_date", "observed_last_date", "ok", "provider", "provider_contract",
@@ -98,7 +100,9 @@ _TERMINAL_LIFECYCLE_KEYS = {
 }
 _TERMINAL_LISTING_KEYS = {"event_type", "reason", "terminal_date"}
 _DIAGNOSTICS_POLICY = {
-    "excluded_operational_record_fields": ["action", "attempts", "provider_contract"],
+    "excluded_operational_record_fields": [
+        "action", "adjustment_basis_repair", "attempts", "provider_contract",
+    ],
     "excluded_top_level_fields": sorted(_OPERATIONAL_SOURCE_KEYS),
     "excluded_unused_provider_fields": [
         "available", "credential_env", "health", "provider_order", "usage_note",

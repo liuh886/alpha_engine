@@ -72,6 +72,10 @@ def _change_action(source: dict[str, object]) -> None:
     _last_record(source)["action"] = "fetched_full_refresh"
 
 
+def _mark_adjustment_basis_repair(source: dict[str, object]) -> None:
+    _last_record(source)["adjustment_basis_repair"] = True
+
+
 def _change_health(source: dict[str, object]) -> None:
     architecture = source["provider_architecture"]
     assert isinstance(architecture, dict)
@@ -108,6 +112,7 @@ def _change_selected_provider_docs(source: dict[str, object]) -> None:
     (
         _change_attempt_diagnostics,
         _change_action,
+        _mark_adjustment_basis_repair,
         _change_health,
         _change_unused_provider_docs,
         _change_selected_provider_docs,
