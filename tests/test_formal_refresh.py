@@ -636,6 +636,7 @@ def test_transfer_artifacts_remain_overwritable_but_observations_preserve_attemp
         encoding="utf-8"
     )
     upload_contracts = (
+        ("Transfer provider readiness", 7),
         ("Transfer verified provider", 7),
         ("Upload failed provider diagnostics", 7),
         ("Upload immutable plan", 7),
