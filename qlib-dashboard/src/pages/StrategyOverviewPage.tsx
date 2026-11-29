@@ -3,6 +3,7 @@ import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ArrowRight, FlaskConical } from 'lucide-react';
 import { BenchmarkMarketCards } from '@/components/BenchmarkMarketCards';
 import { DailyResearchBrief } from '@/components/DailyResearchBrief';
+import { FormalRebalanceLog } from '@/components/FormalRebalanceLog';
 import { ModelRankingTable } from '@/components/ModelRankingTable';
 import { OperationsReadStatus } from '@/components/OperationsReadStatus';
 import { StockRankingsSection } from '@/components/StockRankingsSection';
@@ -77,6 +78,11 @@ function TodayWorkspace({ onOpenRacetrack }: { onOpenRacetrack: () => void }) {
       snapshots={operations.snapshots}
       loading={operations.loading}
       reload={operations.reload}
+    />
+
+    <FormalRebalanceLog
+      runs={operations.formalRuns}
+      loading={operations.loading}
     />
 
     <OperationsReadStatus
