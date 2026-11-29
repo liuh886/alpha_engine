@@ -85,9 +85,11 @@ _MARKET_CLOCK_SYMBOLS = {"us": "QQQ", "cn": "000300"}
 def market_provider_cutoff(manifest: Mapping[str, Any], *, market: str) -> str:
     """Return the governed market-session watermark from its benchmark clock.
 
-    Per-symbol coverage remains quality evidence for the model that consumes the
-    symbol. A lagging stock must never rewind the market clock for every active
-    strategy in that market.
+    Readiness already gated this session on the benchmark plus every
+    strategy-critical member: CN through its strategy pool and US through the
+    selected 87-name universe. A lagging member lowered the governed cutoff
+    upstream, so this function only reads the resulting benchmark clock from an
+    already-gated provider.
     """
 
     if manifest.get("market") != market:
