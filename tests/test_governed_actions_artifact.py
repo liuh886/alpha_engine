@@ -132,8 +132,8 @@ def test_checked_in_registry_freezes_exact_current_sources() -> None:
         "us_events",
         "qqq_reference",
     }
-    assert registry.sources["cn_alpha158"].artifact_id == 13951525770
-    assert registry.sources["cn_alpha158"].evidence_cutoff == "2026-11-10"
+    assert registry.sources["cn_alpha158"].artifact_id == 15386811854
+    assert registry.sources["cn_alpha158"].evidence_cutoff == "2026-11-27"
     assert registry.sources["cn_events"].artifact_id == 15312188493
     assert registry.sources["cn_events"].evidence_cutoff == "2026-11-27"
     # Every pinned source carries a durable release mirror whose content digest
