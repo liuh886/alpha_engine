@@ -15,24 +15,24 @@
   },
   "largest_positive_lifecycle_share": 0.0,
   "largest_positive_quarter_share": 0.0,
-  "last_prospective_signal_date": "2026-10-16",
+  "last_prospective_signal_date": "2026-12-03",
   "launch_after": "2026-08-10",
-  "observation_count": 77,
-  "prospective_days": 58,
-  "prospective_observation_count": 8,
+  "observation_count": 78,
+  "prospective_days": 106,
+  "prospective_observation_count": 9,
   "research_only": true,
   "scenarios": {
     "primary": {
       "annual_financing_rate": 0.06,
-      "candidate_return": -0.13302326622004124,
-      "champion_return": -0.13302326622004124,
+      "candidate_return": -0.1341396773354253,
+      "champion_return": -0.1341396773354253,
       "cost_bps": 20.0,
       "relative_terminal_wealth": 0.0
     },
     "stress": {
       "annual_financing_rate": 0.1,
-      "candidate_return": -0.13650694397060925,
-      "champion_return": -0.13650694397060925,
+      "candidate_return": -0.13761886913335852,
+      "champion_return": -0.13761886913335852,
       "cost_bps": 40.0,
       "relative_terminal_wealth": 0.0
     }
