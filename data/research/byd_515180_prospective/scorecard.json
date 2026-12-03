@@ -2,19 +2,19 @@
   "completed_defense_episode_count": 0,
   "cumulative_cost_scenarios_bps": {
     "20": {
-      "candidate_incremental_return": 0.0016460460890053152,
+      "candidate_incremental_return": 0.0003562204962712645,
       "strategy_returns": {
         "byd_v1_cash": -0.1357515554955817,
-        "fixed_75_25": -0.1343289627235763,
-        "v1_dividend_75_25": -0.1343289627235763
+        "fixed_75_25": -0.1354436924857786,
+        "v1_dividend_75_25": -0.1354436924857786
       }
     },
     "40": {
-      "candidate_incremental_return": 0.0006608818998861121,
+      "candidate_incremental_return": -0.0006276750910406692,
       "strategy_returns": {
         "byd_v1_cash": -0.1383217343102051,
-        "fixed_75_25": -0.13775226674088548,
-        "v1_dividend_75_25": -0.13775226674088548
+        "fixed_75_25": -0.13886258829406972,
+        "v1_dividend_75_25": -0.13886258829406972
       }
     }
   },
@@ -22,9 +22,9 @@
   "market_states": [
     "bear"
   ],
-  "observation_count": 81,
-  "prospective_days": 73,
-  "prospective_eligible_observation_count": 10,
+  "observation_count": 82,
+  "prospective_days": 121,
+  "prospective_eligible_observation_count": 11,
   "re_evaluation_gate": {
     "at_least_12_months": false,
     "at_least_1_etf_dividend_cycle": false,
