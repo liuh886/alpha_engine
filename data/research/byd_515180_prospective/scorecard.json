@@ -22,7 +22,7 @@
   "market_states": [
     "bear"
   ],
-  "observation_count": 82,
+  "observation_count": 83,
   "prospective_days": 121,
   "prospective_eligible_observation_count": 11,
   "re_evaluation_gate": {
