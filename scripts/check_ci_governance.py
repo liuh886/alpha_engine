@@ -96,6 +96,7 @@ def trigger_summary(triggers: dict[str, Any]) -> dict[str, Any]:
                 "paths": list_values(config.get("paths")),
                 "paths_ignore": list_values(config.get("paths-ignore")),
                 "types": list_values(config.get("types")),
+                "workflows": list_values(config.get("workflows")),
                 "inputs": sorted((config.get("inputs") or {}).keys())
                 if isinstance(config.get("inputs"), dict)
                 else [],
@@ -198,6 +199,15 @@ def build_inventory() -> tuple[dict[str, Any], list[str]]:
         records.append(record)
         counts[record["tier"]] = counts.get(record["tier"], 0) + 1
         violations.extend(f"{path}: {message}" for message in record_violations)
+
+    active_workflow_names = {record["name"] for record in records if record["name"]}
+    for record in records:
+        wf_run = record["triggers"].get("workflow_run") or {}
+        for upstream in wf_run.get("workflows", []):
+            if upstream not in active_workflow_names:
+                message = f"workflow_run references unknown workflow {upstream!r}"
+                record["violations"].append(message)
+                violations.append(f"{record['path']}: {message}")
 
     research_assets = inspect_research_assets(Path("."))
     dead_modules = inspect_dead_modules(Path("."))

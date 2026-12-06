@@ -287,7 +287,8 @@ def test_model_workflows_delegate_all_external_delivery_to_outbox() -> None:
 def test_outbox_workflow_triggers_and_fallback_schedule() -> None:
     workflow_path = ROOT / ".github/workflows/strategy-signal-delivery-outbox.yml"
     text = workflow_path.read_text(encoding="utf-8")
-    assert 'cron: "15 */6 * * *"' in text
+    assert 'cron: "15 2,14 * * *"' in text
+    assert 'cron: "15 */6 * * *"' not in text
     assert 'cron: "15 * * * *"' not in text
 
     content = yaml.safe_load(text)
@@ -302,7 +303,7 @@ def test_outbox_workflow_triggers_and_fallback_schedule() -> None:
     assert triggers["workflow_run"]["types"] == ["completed"]
     assert triggers["repository_dispatch"]["types"] == ["strategy_signal_delivery"]
     assert "schedule" in triggers
-    assert triggers["schedule"] == [{"cron": "15 */6 * * *"}]
+    assert triggers["schedule"] == [{"cron": "15 2,14 * * *"}]
     assert "workflow_dispatch" in triggers
     assert "pull_request" in triggers
     steps = content["jobs"]["deliver"]["steps"]
@@ -310,7 +311,7 @@ def test_outbox_workflow_triggers_and_fallback_schedule() -> None:
     assert names.index("Record private delivery persistence receipt") < names.index("Request strategy operations publication") < names.index("Fail after persisting delivery failure evidence")
     dispatch = next(step for step in steps if step.get("name") == "Request strategy operations publication")
     assert 'event_type: "strategy_operations_publication"' in dispatch["run"]
-    assert dispatch["if"] == "inputs.verify_private_state_only != true && (steps.receipts.outputs.changed == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')"
+    assert dispatch["if"] == "inputs.verify_private_state_only != true && (steps.receipts.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')"
     receipt = next(step for step in steps if step.get("name") == "Record private delivery persistence receipt")
     assert receipt["id"] == "receipts"
     assert "any_changed" in receipt["run"] and "GITHUB_OUTPUT" in receipt["run"]

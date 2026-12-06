@@ -18,7 +18,7 @@ on:
       - "data/research/byd_v1_3_low_vol_prospective/**"
   workflow_run:
     workflows:
-      - "BYD v1.3 Prospective Evidence"
+      - "BYD Prospective Shadow Ledger"
       - "Reviewed Formal Backtest Refresh"
     types: [completed]
   schedule:

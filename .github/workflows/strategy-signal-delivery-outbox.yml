@@ -20,7 +20,8 @@ on:
   repository_dispatch:
     types: [strategy_signal_delivery]
   schedule:
-    - cron: "15 */6 * * *"
+    # Twice-daily fallback after US close (02:15 UTC) and CN/BYD close (14:15 UTC).
+    - cron: "15 2,14 * * *"
   workflow_dispatch:
     inputs:
       verify_private_state_only:
@@ -142,10 +143,11 @@ jobs:
               handle.write(f"changed={str(changed).lower()}\n")
           PY
       - name: Request strategy operations publication
-        # Skip duplicate strategy handoffs, retaining manual/scheduled recovery
-        # when a previous dispatch failed after committing its receipt.
+        # Dispatch only when delivery state actually changed or on manual
+        # recovery; scheduled operations recovery runs on its own cron so a
+        # no-op outbox poll does not double-trigger operations publication.
         # New failure receipts still publish before the final failure step.
-        if: inputs.verify_private_state_only != true && (steps.receipts.outputs.changed == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        if: inputs.verify_private_state_only != true && (steps.receipts.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

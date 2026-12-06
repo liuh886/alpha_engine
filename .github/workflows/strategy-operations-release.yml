@@ -3,6 +3,26 @@ name: Publish Strategy Operations Runtime
 on:
   push:
     branches: [main]
+    paths:
+      - ".github/workflows/strategy-operations-release.yml"
+      - ".github/actions/setup-python-uv/action.yml"
+      - "configs/strategies/registry.json"
+      - "configs/models/**"
+      - "configs/data_contracts/**"
+      - "data/research/formal_model_runs/**"
+      - "data/research/model_data_bundle_v1/**"
+      - "data/research/strategy_signal_ledgers/**"
+      - "src/artifacts/strategy_operations*.py"
+      - "src/artifacts/strategy_signal_ledger.py"
+      - "src/artifacts/private_signal_ledger.py"
+      - "src/artifacts/system_health.py"
+      - "src/artifacts/operating_acceptance.py"
+      - "src/artifacts/formal_bundle_reader.py"
+      - "src/governance/active_strategy_catalog.py"
+      - "src/governance/strategy_runtime_capabilities.py"
+      - "src/research/market_session_clock.py"
+      - "src/cli/main.py"
+      - "scripts/doctor.py"
   workflow_run:
     workflows:
       - "QQQ Rotation v4.3 Signal Alert"
@@ -12,7 +32,8 @@ on:
   repository_dispatch:
     types: [strategy_operations_publication]
   schedule:
-    - cron: "0 */6 * * *"
+    # Twice daily after US close (02:00 UTC) and CN/BYD close (14:00 UTC).
+    - cron: "0 2,14 * * *"
   workflow_dispatch:
     inputs:
       force:
