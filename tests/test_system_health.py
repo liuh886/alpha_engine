@@ -84,14 +84,25 @@ def test_research_model_data_readiness_does_not_block_unbound_runtime_models() -
         "blocked_training_profile_count"
     ] == len(readiness["summary"]["blocked_training_profiles"])
 
-    expected_global_state = (
-        "current"
-        if readiness["summary"]["blocked_component_count"] == 0
-        and readiness["summary"]["partial_component_count"] == 0
-        and not readiness["summary"]["blocked_training_profiles"]
-        else "blocked"
-    )
+    summary = readiness["summary"]
+    if summary["blocked_component_count"] > 0 or not summary["ready_training_profiles"]:
+        expected_global_state = "blocked"
+    elif summary["partial_component_count"] == 0 and not summary["blocked_training_profiles"]:
+        expected_global_state = "current"
+    else:
+        expected_global_state = "scoped_blocked"
     assert payload["model_data"]["state"] == expected_global_state
+    assert payload["model_data"]["ready_training_profiles"] == sorted(
+        summary["ready_training_profiles"]
+    )
+    assert payload["model_data"]["blocked_training_profiles"] == sorted(
+        summary["blocked_training_profiles"]
+    )
+    assert payload["model_data"]["scoped_blocked_training_profiles"] == (
+        sorted(summary["blocked_training_profiles"])
+        if expected_global_state == "scoped_blocked"
+        else []
+    )
     for row in payload["strategies"]:
         assert row["model_data_binding"] == "not_declared"
         assert row["model_data_cutoff"] is None
@@ -267,3 +278,126 @@ def test_system_health_rejects_incomplete_readiness(tmp_path: Path, damage: str)
     path.write_text(json.dumps(readiness), encoding="utf-8")
     with pytest.raises(SystemHealthError, match="model-data readiness"):
         _health(model_data=path)
+
+
+@pytest.mark.parametrize(
+    ("blocked_components", "partial_components", "ready_profiles", "blocked_profiles", "expected_state", "expected_scoped"),
+    [
+        (0, 0, ["us_selected_ohlcv_factors_v1"], [], "current", []),
+        (
+            0,
+            2,
+            ["us_selected_ohlcv_factors_v1"],
+            ["us_selected_alpha158_v1", "us_small_pool_price_plus_fundamentals_v1"],
+            "scoped_blocked",
+            ["us_selected_alpha158_v1", "us_small_pool_price_plus_fundamentals_v1"],
+        ),
+        (0, 1, ["us_selected_price_plus_fundamentals_v1"], [], "scoped_blocked", []),
+        (
+            1,
+            0,
+            ["us_selected_ohlcv_factors_v1"],
+            ["us_selected_alpha158_v1"],
+            "blocked",
+            [],
+        ),
+        (
+            0,
+            0,
+            [],
+            ["us_selected_alpha158_v1"],
+            "blocked",
+            [],
+        ),
+    ],
+)
+def test_model_data_profile_level_health_rollup(
+    tmp_path: Path,
+    blocked_components: int,
+    partial_components: int,
+    ready_profiles: list[str],
+    blocked_profiles: list[str],
+    expected_state: str,
+    expected_scoped: list[str],
+) -> None:
+    readiness = json.loads(MODEL_DATA.read_text(encoding="utf-8"))
+    readiness["summary"].update(
+        blocked_component_count=blocked_components,
+        partial_component_count=partial_components,
+        ready_training_profiles=ready_profiles,
+        blocked_training_profiles=blocked_profiles,
+    )
+    path = tmp_path / "model-data-readiness.json"
+    path.write_text(json.dumps(readiness), encoding="utf-8")
+
+    payload = _health(model_data=path)
+    validate_system_health(payload)
+
+    model_data = payload["model_data"]
+    assert model_data["state"] == expected_state
+    assert model_data["scoped_blocked_training_profiles"] == expected_scoped
+    assert model_data["summary"]["scoped_blocked_training_profile_count"] == len(expected_scoped)
+    assert model_data["components"] == []
+    assert model_data["profiles"] == []
+
+
+def test_model_data_structured_details_populated_and_bounded(tmp_path: Path) -> None:
+    payload = _health()
+    validate_system_health(payload)
+    model_data = payload["model_data"]
+    assert model_data["state"] == "scoped_blocked"
+
+    components = {row["component_id"]: row for row in model_data["components"]}
+    us_fund = components["fundamentals.us_selected_equities_v2"]
+    assert us_fund["market"] == "us"
+    assert us_fund["kind"] == "fundamental_coverage"
+    assert us_fund["status"] == "partial"
+    assert us_fund["ready_symbols"] == 86
+    assert us_fund["total_symbols"] == 87
+    assert us_fund["missing_symbols"] == ["SBGSY"]
+    assert "identity_missing:1" in us_fund["blocker_reasons"]
+
+    cn_fund = components["fundamentals.cn_selected_equities_v3"]
+    assert cn_fund["missing_symbols"] == ["301309"]
+    assert "provider_missing:1" in cn_fund["blocker_reasons"]
+
+    profiles = {row["profile_id"]: row for row in model_data["profiles"]}
+    alpha158 = profiles["us_selected_alpha158_v1"]
+    assert alpha158["market"] == "us"
+    assert alpha158["pool_id"] == "us_selected_equities_v2"
+    assert alpha158["status"] == "blocked"
+    assert alpha158["blockers"] == [
+        "component:factors.qlib_alpha158.panel.us.v1:required_component_missing"
+    ]
+
+    # Bound missing_symbols and fail closed on corrupt sibling detail files.
+    readiness = json.loads(MODEL_DATA.read_text(encoding="utf-8"))
+    readiness_path = tmp_path / "model-data-readiness.json"
+    readiness_path.write_text(json.dumps(readiness), encoding="utf-8")
+    many_missing = [f"SYM{i:03d}" for i in range(30, 0, -1)]
+    (tmp_path / "data-components.json").write_text(
+        json.dumps(
+            [
+                {
+                    "component_id": "fundamentals.fixture",
+                    "component_kind": "fundamental_coverage",
+                    "market": "us",
+                    "status": "partial",
+                    "evidence_cutoff": "2026-11-10",
+                    "ready_symbol_count": 57,
+                    "expected_symbol_count": 87,
+                    "missing_symbols": many_missing,
+                    "details": {},
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    bounded = _health(model_data=readiness_path)
+    fixture_comp = bounded["model_data"]["components"][0]
+    assert len(fixture_comp["missing_symbols"]) == 20
+    assert fixture_comp["missing_symbols"] == sorted(many_missing)[:20]
+
+    (tmp_path / "training-profiles.json").write_text("{not-valid-json", encoding="utf-8")
+    with pytest.raises(SystemHealthError, match="invalid health detail input"):
+        _health(model_data=readiness_path)

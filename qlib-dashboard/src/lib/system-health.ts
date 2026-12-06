@@ -1,4 +1,25 @@
 export type SystemHealthState = 'current' | 'delayed' | 'blocked' | 'inconsistent' | 'not_applicable';
+export type ModelDataHealthState = SystemHealthState | 'scoped_blocked';
+
+export interface ModelDataComponentHealth {
+  component_id: string;
+  market: string;
+  kind: string;
+  status: string;
+  evidence_cutoff: string | null;
+  ready_symbols: number;
+  total_symbols: number;
+  missing_symbols: string[];
+  blocker_reasons: string[];
+}
+
+export interface ModelDataProfileHealth {
+  profile_id: string;
+  market: string;
+  pool_id: string;
+  status: string;
+  blockers: string[];
+}
 
 export interface SystemHealthMarket {
   market: string;
@@ -47,7 +68,7 @@ export interface SystemHealthSnapshot {
     receipt: 'deployment.json';
   };
   model_data: {
-    state: SystemHealthState;
+    state: ModelDataHealthState;
     scope: 'research_training_profiles';
     evidence_cutoff: string | null;
     bundle_id: string | null;
@@ -58,7 +79,13 @@ export interface SystemHealthSnapshot {
       blocked_component_count: number;
       ready_training_profile_count: number;
       blocked_training_profile_count: number;
+      scoped_blocked_training_profile_count?: number;
     };
+    ready_training_profiles?: string[];
+    blocked_training_profiles?: string[];
+    scoped_blocked_training_profiles?: string[];
+    components?: ModelDataComponentHealth[];
+    profiles?: ModelDataProfileHealth[];
   };
   research_only: true;
   trade_ready: false;
@@ -72,11 +99,20 @@ export interface LiveSystemHealth {
 }
 
 const STATES = new Set<SystemHealthState>(['current', 'delayed', 'blocked', 'inconsistent', 'not_applicable']);
+const MODEL_DATA_STATES = new Set<ModelDataHealthState>([
+  'current',
+  'delayed',
+  'blocked',
+  'scoped_blocked',
+  'inconsistent',
+  'not_applicable',
+]);
 
-const STATE_LABELS: Record<SystemHealthState, string> = {
+const STATE_LABELS: Record<ModelDataHealthState, string> = {
   current: 'Current',
   delayed: 'Delayed',
   blocked: 'Blocked',
+  scoped_blocked: 'Scoped blocked',
   inconsistent: 'Inconsistent',
   not_applicable: 'Not applicable',
 };
@@ -87,7 +123,7 @@ const STATE_LABELS: Record<SystemHealthState, string> = {
  * instead of a second "degraded" label.
  */
 export function systemStateLabel(state: string): string {
-  return STATE_LABELS[state as SystemHealthState] ?? state;
+  return STATE_LABELS[state as ModelDataHealthState] ?? state;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -99,6 +135,53 @@ function state(value: unknown, label: string): SystemHealthState {
     throw new Error(`Invalid system-health state: ${label}.`);
   }
   return value as SystemHealthState;
+}
+
+function modelDataState(value: unknown, label: string): ModelDataHealthState {
+  if (typeof value !== 'string' || !MODEL_DATA_STATES.has(value as ModelDataHealthState)) {
+    throw new Error(`Invalid system-health state: ${label}.`);
+  }
+  return value as ModelDataHealthState;
+}
+
+function stringList(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('System health string list is invalid.');
+  return value.filter((item): item is string => typeof item === 'string' && item.length > 0);
+}
+
+function parseModelDataComponents(value: unknown): ModelDataComponentHealth[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('System health model-data components are invalid.');
+  return value.map((item, index) => {
+    if (!isObject(item)) throw new Error(`System health model-data component ${index} is invalid.`);
+    return {
+      component_id: String(item.component_id ?? ''),
+      market: String(item.market ?? ''),
+      kind: String(item.kind ?? ''),
+      status: String(item.status ?? ''),
+      evidence_cutoff: nullableString(item.evidence_cutoff),
+      ready_symbols: typeof item.ready_symbols === 'number' ? item.ready_symbols : 0,
+      total_symbols: typeof item.total_symbols === 'number' ? item.total_symbols : 0,
+      missing_symbols: stringList(item.missing_symbols) ?? [],
+      blocker_reasons: stringList(item.blocker_reasons) ?? [],
+    };
+  });
+}
+
+function parseModelDataProfiles(value: unknown): ModelDataProfileHealth[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('System health model-data profiles are invalid.');
+  return value.map((item, index) => {
+    if (!isObject(item)) throw new Error(`System health model-data profile ${index} is invalid.`);
+    return {
+      profile_id: String(item.profile_id ?? ''),
+      market: String(item.market ?? ''),
+      pool_id: String(item.pool_id ?? ''),
+      status: String(item.status ?? ''),
+      blockers: stringList(item.blockers) ?? [],
+    };
+  });
 }
 
 function nullableString(value: unknown): string | null {
@@ -182,7 +265,7 @@ export function parseSystemHealth(value: unknown): SystemHealthSnapshot {
       receipt: 'deployment.json',
     },
     model_data: {
-      state: state(value.model_data.state, 'model_data'),
+      state: modelDataState(value.model_data.state, 'model_data'),
       scope: 'research_training_profiles',
       evidence_cutoff: nullableString(value.model_data.evidence_cutoff),
       bundle_id: nullableString(value.model_data.bundle_id),
@@ -193,7 +276,25 @@ export function parseSystemHealth(value: unknown): SystemHealthSnapshot {
         blocked_component_count: Number(isObject(value.model_data.summary) ? value.model_data.summary.blocked_component_count ?? 0 : 0),
         ready_training_profile_count: Number(isObject(value.model_data.summary) ? value.model_data.summary.ready_training_profile_count ?? 0 : 0),
         blocked_training_profile_count: Number(isObject(value.model_data.summary) ? value.model_data.summary.blocked_training_profile_count ?? 0 : 0),
+        ...(isObject(value.model_data.summary) && typeof value.model_data.summary.scoped_blocked_training_profile_count === 'number'
+          ? { scoped_blocked_training_profile_count: value.model_data.summary.scoped_blocked_training_profile_count }
+          : {}),
       },
+      ...(value.model_data.ready_training_profiles !== undefined
+        ? { ready_training_profiles: stringList(value.model_data.ready_training_profiles) }
+        : {}),
+      ...(value.model_data.blocked_training_profiles !== undefined
+        ? { blocked_training_profiles: stringList(value.model_data.blocked_training_profiles) }
+        : {}),
+      ...(value.model_data.scoped_blocked_training_profiles !== undefined
+        ? { scoped_blocked_training_profiles: stringList(value.model_data.scoped_blocked_training_profiles) }
+        : {}),
+      ...(value.model_data.components !== undefined
+        ? { components: parseModelDataComponents(value.model_data.components) }
+        : {}),
+      ...(value.model_data.profiles !== undefined
+        ? { profiles: parseModelDataProfiles(value.model_data.profiles) }
+        : {}),
     },
     research_only: true,
     trade_ready: false,

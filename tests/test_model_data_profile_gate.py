@@ -165,3 +165,90 @@ def test_profile_gate_detects_source_manifest_tampering(tmp_path: Path) -> None:
 
     with pytest.raises(ModelDataBundleError, match="source component hash mismatch"):
         check_profile(output, "fixture_training")
+
+
+def test_ohlcv_profile_gate_exposes_boundary_and_rejects_vwap_factors(
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "bundle"
+    prices = _write_json(
+        tmp_path / "us-prices.json",
+        {
+            "component_id": "prices.us_selected_equities_v2",
+            "component_kind": "selected_pool_prices",
+            "status": "ready",
+            "market": "us",
+            "pool_id": "us_selected_equities_v2",
+            "evidence_cutoff": "2026-06-18",
+            "expected_symbol_count": 87,
+            "ready_symbol_count": 87,
+            "coverage_ratio": 1.0,
+            "missing_symbols": [],
+            "invalid_symbols": [],
+            "quarantined_symbols": [],
+            "providers": ["YFINANCE"],
+            "research_only": True,
+            "trade_ready": False,
+        },
+    )
+    actions = _write_json(
+        tmp_path / "us-actions.json",
+        {
+            "component_id": "corporate_actions.us_selected_equities_v2",
+            "component_kind": "corporate_action_coverage",
+            "status": "ready",
+            "market": "us",
+            "pool_id": "us_selected_equities_v2",
+            "evidence_cutoff": "2026-06-18",
+            "expected_symbol_count": 87,
+            "ready_symbol_count": 87,
+            "coverage_ratio": 1.0,
+            "missing_symbols": [],
+            "invalid_symbols": [],
+            "quarantined_symbols": [],
+            "providers": ["YFINANCE_ACTIONS"],
+            "research_only": True,
+            "trade_ready": False,
+        },
+    )
+    build_model_data_bundle(
+        root=Path.cwd(),
+        contract_path=Path("configs/data_contracts/model_data_bundle_v1.yaml"),
+        component_specs=[
+            ComponentSpec(
+                "prices.us_selected_equities_v2",
+                "selected_pool_prices",
+                prices,
+                "us",
+            ),
+            ComponentSpec(
+                "corporate_actions.us_selected_equities_v2",
+                "corporate_action_coverage",
+                actions,
+                "us",
+            ),
+        ],
+        output_root=output,
+        evidence_cutoff="2026-06-18",
+    )
+
+    result = check_profile(
+        output,
+        "us_selected_ohlcv_factors_v1",
+        expected_pool_id="us_selected_equities_v2",
+        maximum_evidence_cutoff="2026-06-18",
+        required_factor_families=["momentum", "volatility"],
+    )
+    assert result["status"] == "ready"
+    assert result["factor_eligibility_boundary"]["scope"] == "ohlcv_only"
+    assert result["factor_eligibility_boundary"]["vwap_dependent_factors_excluded"] is True
+
+    with pytest.raises(ModelDataBundleError, match="excludes required factor families"):
+        check_profile(
+            output,
+            "us_selected_ohlcv_factors_v1",
+            required_factor_families=["momentum", "vwap_dependent"],
+        )
+
+    with pytest.raises(ModelDataBundleError, match="training profile is blocked"):
+        check_profile(output, "us_selected_alpha158_v1")

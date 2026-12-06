@@ -497,6 +497,77 @@ def normalize_component(spec: ComponentSpec) -> DataComponent:
     return component
 
 
+_OHLCV_PRICE_FIELDS = frozenset({"open", "high", "low", "close", "volume"})
+
+
+def _normalize_factor_eligibility_boundary(
+    profile_id: str,
+    raw: Any,
+) -> dict[str, Any]:
+    if not isinstance(raw, Mapping):
+        raise ModelDataBundleError(
+            f"factor_eligibility_boundary must be a mapping: {profile_id}"
+        )
+    scope = str(raw.get("scope", "")).strip().lower()
+    if not scope:
+        raise ModelDataBundleError(
+            f"factor_eligibility_boundary.scope is required: {profile_id}"
+        )
+    vwap_required = raw.get("vwap_required")
+    vwap_excluded = raw.get("vwap_dependent_factors_excluded")
+    if not isinstance(vwap_required, bool) or not isinstance(vwap_excluded, bool):
+        raise ModelDataBundleError(
+            f"factor_eligibility_boundary VWAP flags must be booleans: {profile_id}"
+        )
+    raw_excluded = raw.get("excluded_factor_families", [])
+    raw_fields = raw.get("allowed_price_fields", [])
+    if not isinstance(raw_excluded, list) or not isinstance(raw_fields, list):
+        raise ModelDataBundleError(
+            f"factor_eligibility_boundary lists are invalid: {profile_id}"
+        )
+    excluded_families = sorted(
+        {str(value).strip().lower() for value in raw_excluded if str(value).strip()}
+    )
+    allowed_fields = sorted(
+        {str(value).strip().lower() for value in raw_fields if str(value).strip()}
+    )
+    if vwap_required and vwap_excluded:
+        raise ModelDataBundleError(
+            f"factor_eligibility_boundary cannot both require and exclude VWAP: {profile_id}"
+        )
+    if not vwap_required and not vwap_excluded:
+        raise ModelDataBundleError(
+            "factor_eligibility_boundary without VWAP must explicitly exclude "
+            f"VWAP-dependent factors: {profile_id}"
+        )
+    if vwap_excluded:
+        if "vwap" in allowed_fields:
+            raise ModelDataBundleError(
+                f"factor_eligibility_boundary allows vwap while excluding it: {profile_id}"
+            )
+        if "vwap_dependent" not in excluded_families:
+            raise ModelDataBundleError(
+                "factor_eligibility_boundary must list vwap_dependent in "
+                f"excluded_factor_families: {profile_id}"
+            )
+    if scope == "ohlcv_only":
+        if vwap_required or not vwap_excluded:
+            raise ModelDataBundleError(
+                f"ohlcv_only profile must exclude VWAP-dependent factors: {profile_id}"
+            )
+        if not allowed_fields or not set(allowed_fields).issubset(_OHLCV_PRICE_FIELDS):
+            raise ModelDataBundleError(
+                f"ohlcv_only profile allows non-OHLCV price fields: {profile_id}"
+            )
+    return {
+        "scope": scope,
+        "vwap_required": vwap_required,
+        "vwap_dependent_factors_excluded": vwap_excluded,
+        "excluded_factor_families": excluded_families,
+        "allowed_price_fields": allowed_fields,
+    }
+
+
 def _load_candidate_symbols(profile: Mapping[str, Any], root: Path) -> tuple[str, ...]:
     explicit = profile.get("candidate_symbols")
     if isinstance(explicit, list):
@@ -627,7 +698,7 @@ def evaluate_training_profile(
             }
         )
 
-    return {
+    result: dict[str, Any] = {
         "profile_id": profile_id,
         "market": str(profile.get("market", "")).lower(),
         "candidate_pool_id": candidate_pool_id,
@@ -639,6 +710,12 @@ def evaluate_training_profile(
         "research_only": True,
         "trade_ready": False,
     }
+    if "factor_eligibility_boundary" in profile and profile["factor_eligibility_boundary"] is not None:
+        result["factor_eligibility_boundary"] = _normalize_factor_eligibility_boundary(
+            profile_id,
+            profile["factor_eligibility_boundary"],
+        )
+    return result
 
 
 def build_model_data_bundle(

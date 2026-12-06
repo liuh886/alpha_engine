@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 from src.data.model_data_bundle import (
     ModelDataBundleError,
@@ -26,6 +26,7 @@ def check_profile(
     *,
     expected_pool_id: str | None = None,
     maximum_evidence_cutoff: str | None = None,
+    required_factor_families: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Return one verified ready profile or raise a fail-closed error."""
 
@@ -65,7 +66,31 @@ def check_profile(
                 f"maximum={maximum_evidence_cutoff}, "
                 f"observed={observed_cutoff or 'missing'}"
             )
-    return {
+    boundary = profile.get("factor_eligibility_boundary")
+    if required_factor_families is not None and isinstance(boundary, Mapping):
+        requested = {
+            str(family).strip().lower()
+            for family in required_factor_families
+            if str(family).strip()
+        }
+        excluded = {
+            str(family).strip().lower()
+            for family in boundary.get("excluded_factor_families", [])
+            if str(family).strip()
+        }
+        overlap = sorted(requested & excluded)
+        if overlap:
+            raise ModelDataBundleError(
+                f"training profile excludes required factor families: {profile_id}; "
+                f"excluded={overlap}"
+            )
+        if boundary.get("vwap_dependent_factors_excluded") is True and (
+            "vwap" in requested or "vwap_dependent" in requested
+        ):
+            raise ModelDataBundleError(
+                f"training profile excludes VWAP-dependent factors: {profile_id}"
+            )
+    result: dict[str, Any] = {
         "profile_id": profile_id,
         "status": "ready",
         "bundle_id": manifest.get("bundle_id"),
@@ -77,3 +102,6 @@ def check_profile(
         "research_only": True,
         "trade_ready": False,
     }
+    if isinstance(boundary, Mapping):
+        result["factor_eligibility_boundary"] = dict(boundary)
+    return result

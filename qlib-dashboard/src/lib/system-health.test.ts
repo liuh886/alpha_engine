@@ -103,4 +103,45 @@ describe('system health contract', () => {
       model_data: { ...sample.model_data, scope: 'active_runtime' },
     })).toThrow(/model-data scope/);
   });
+
+  it('accepts scoped_blocked model_data state and structured readiness details', () => {
+    const parsed = parseSystemHealth({
+      ...sample,
+      model_data: {
+        ...sample.model_data,
+        state: 'scoped_blocked',
+        summary: {
+          ...sample.model_data.summary,
+          scoped_blocked_training_profile_count: 2,
+        },
+        ready_training_profiles: ['us_selected_ohlcv_factors_v1'],
+        blocked_training_profiles: ['us_selected_alpha158_v1'],
+        scoped_blocked_training_profiles: ['us_selected_alpha158_v1'],
+        components: [{
+          component_id: 'fundamentals.us_selected_equities_v2',
+          market: 'us',
+          kind: 'fundamental_coverage',
+          status: 'partial',
+          evidence_cutoff: '2026-11-10',
+          ready_symbols: 86,
+          total_symbols: 87,
+          missing_symbols: ['SBGSY'],
+          blocker_reasons: ['identity_missing:1', 'missing_symbols:1'],
+        }],
+        profiles: [{
+          profile_id: 'us_selected_alpha158_v1',
+          market: 'us',
+          pool_id: 'us_selected_equities_v2',
+          status: 'blocked',
+          blockers: ['component:factors.qlib_alpha158.panel.us.v1:required_component_missing'],
+        }],
+      },
+    });
+    expect(parsed.model_data.state).toBe('scoped_blocked');
+    expect(systemStateLabel('scoped_blocked')).toBe('Scoped blocked');
+    expect(parsed.model_data.scoped_blocked_training_profiles).toEqual(['us_selected_alpha158_v1']);
+    expect(parsed.model_data.components?.[0].missing_symbols).toEqual(['SBGSY']);
+    expect(parsed.model_data.profiles?.[0].status).toBe('blocked');
+    expect(() => parseSystemHealth({ ...sample, state: 'scoped_blocked' })).toThrow(/Invalid system-health state/);
+  });
 });
