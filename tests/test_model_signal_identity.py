@@ -156,17 +156,6 @@ class TestUnknownModelErrors:
 
         assert idx.delete_version("ghost_model") is False
 
-    def test_model_service_raises_for_unknown_details(self, tmp_path):
-        """ModelService.get_model_details raises ValueError for unknown IDs."""
-        from src.assistant.services.model_service import ModelService
-
-        db_path = tmp_path / "metadata.db"
-        idx = ModelRegistryIndex(db_path=db_path)
-
-        service = ModelService(project_root=tmp_path, model_index=idx)
-        with pytest.raises(ValueError, match="Model version not found"):
-            service.get_model_details("unknown_id_999")
-
     def test_resolve_nonexistent_snapshot_raises(self, tmp_path):
         """DataSnapshot.resolve_snapshot raises FileNotFoundError for bad IDs."""
         from src.data.snapshot import DataSnapshot

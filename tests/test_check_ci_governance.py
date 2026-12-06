@@ -37,7 +37,7 @@ def policy_checkout(tmp_path: Path) -> Path:
     # Cone mode retains all tracked root files, including future root lockfiles.
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8")
     for relative in tracked.split("\0"):
-        if relative and "/" not in relative:
+        if relative and "/" not in relative and (ROOT / relative).is_file():
             shutil.copyfile(ROOT / relative, root / relative)
     assert not (root / "data").exists()
     return root

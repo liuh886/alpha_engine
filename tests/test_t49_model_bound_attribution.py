@@ -9,7 +9,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT))
@@ -157,49 +156,3 @@ def test_attribution_report_defaults_observation_fields():
     assert d["n_factors"] == 0
     assert d["model_version_id"] is None
     assert d["confidence_note"] == ""
-
-
-# ---------------------------------------------------------------------------
-# API contract: AttributionRequest validation
-# ---------------------------------------------------------------------------
-
-
-def test_attribution_request_accepts_model_version_id():
-    """AttributionRequest accepts and validates model_version_id."""
-    from src.api.routers.factors import AttributionRequest
-
-    req = AttributionRequest(
-        market="us",
-        model_version_id="mv_test123",
-        min_observations=24,
-        regularization="ridge",
-    )
-    assert req.model_version_id == "mv_test123"
-    assert req.min_observations == 24
-    assert req.regularization == "ridge"
-
-
-def test_attribution_request_rejects_invalid_regularization():
-    """AttributionRequest rejects unknown regularization values."""
-    from src.api.routers.factors import AttributionRequest
-
-    with pytest.raises(Exception):  # Pydantic validation error
-        AttributionRequest(market="us", regularization="lasso")
-
-
-def test_attribution_request_min_observations_bounds():
-    """min_observations is clamped to [3, 120]."""
-    from src.api.routers.factors import AttributionRequest
-
-    with pytest.raises(Exception):
-        AttributionRequest(market="us", min_observations=2)
-    with pytest.raises(Exception):
-        AttributionRequest(market="us", min_observations=121)
-
-
-def test_attribution_request_default_min_observations():
-    """Default min_observations is 12."""
-    from src.api.routers.factors import AttributionRequest
-
-    req = AttributionRequest(market="us")
-    assert req.min_observations == 12

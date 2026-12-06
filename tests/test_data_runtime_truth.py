@@ -7,7 +7,6 @@ import pytest
 
 import scripts.update_data as update_data
 from src.assistant.data_snapshot_index import DataSnapshotIndex
-from src.assistant.services.data_service import DataService
 from src.data.snapshot import DataSnapshot
 
 
@@ -52,70 +51,6 @@ def test_snapshot_index_round_trips_exact_verified_manifest(tmp_path: Path):
     assert indexed["snapshot_id"] == snapshot.snapshot_id
     assert indexed["manifest"] == snapshot.manifest.to_dict()
     assert indexed["authoritative"] == 1
-
-
-class _MissingIndex:
-    def get_latest_manifest(self, **_: object) -> None:
-        return None
-
-
-class _FailingIndex:
-    def get_latest_manifest(self, **_: object) -> None:
-        raise RuntimeError("index unavailable")
-
-
-class _MissingQuality:
-    def get_latest(self, **_: object) -> None:
-        return None
-
-
-def test_data_status_does_not_default_missing_state_to_ok(tmp_path: Path):
-    service = DataService(project_root=tmp_path, python_exe="python")
-
-    status = service.get_data_status(
-        tmp_path / "missing-dashboard.json", _MissingIndex(), _MissingQuality()
-    )
-
-    assert status["snapshot_status"] == "unknown"
-    assert status["quality_status"] == "unknown"
-    assert status["status"] == "unknown"
-
-
-def test_data_status_reports_index_exception_as_failed(tmp_path: Path):
-    service = DataService(project_root=tmp_path, python_exe="python")
-
-    status = service.get_data_status(
-        tmp_path / "missing-dashboard.json", _FailingIndex(), _MissingQuality()
-    )
-
-    assert status["snapshot_status"] == "failed"
-    assert status["status"] == "failed"
-
-
-class _SnapshotIndex:
-    def get_latest_manifest(self, **_: object) -> dict:
-        return {"snapshot_id": "snapshot-a", "manifest": {"snapshot_id": "snapshot-a"}}
-
-
-class _MismatchedQuality:
-    def get_latest(self, **_: object) -> dict:
-        return {
-            "snapshot_id": "snapshot-b",
-            "summary": {"ok": True, "warnings": []},
-        }
-
-
-def test_data_status_rejects_quality_for_another_snapshot(tmp_path: Path):
-    service = DataService(project_root=tmp_path, python_exe="python")
-
-    status = service.get_data_status(
-        tmp_path / "missing-dashboard.json", _SnapshotIndex(), _MismatchedQuality()
-    )
-
-    assert status["snapshot_status"] == "ready"
-    assert status["quality_status"] == "failed"
-    assert status["status"] == "failed"
-    assert "snapshot mismatch" in status["quality_error"]
 
 
 def _complete_accounting():

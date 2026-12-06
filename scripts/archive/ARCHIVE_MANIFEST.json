@@ -897,6 +897,492 @@
       "source_revision": "398774b5a0fab3cd0f4be06a7c5f6a79fcd3adc8",
       "source_git_blob_sha256": "771ad722facde027f939571184af49c09ebe554b146bf0ed2fc9581c23cfe71a",
       "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "mcp_server",
+      "path": "src/api/mcp_server.py",
+      "reason": "retired-IDE legacy API/MCP module; zero live callers outside paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "6392f6df77b093dc44b487b4aab795ad09238a7ca7e31b9722522139fd9726e3",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "factors",
+      "path": "src/api/routers/factors.py",
+      "reason": "retired-IDE legacy API/MCP module; zero live callers outside paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "8616189fc0a20643335b17867845000993b72cebadfe62c457f8a377962c7d7a",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "jobs",
+      "path": "src/api/schemas/jobs.py",
+      "reason": "retired-IDE legacy API/MCP module; zero live callers outside paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "5268cdecbfa91e84058f9b5b96fda91009252c4bc29f05de42fe264c33294e46",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "artifact_parser",
+      "path": "src/dashboard/artifact_parser.py",
+      "reason": "retired-IDE dashboard job/artifact helper; zero live callers (market_evidence and formal_bundle_market_events retained)",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "5c08877294c63a29f2695f9131d8ccef43be90af11f8fa68f1d7b9ed240e8ff5",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "backtest_job",
+      "path": "src/dashboard/backtest_job.py",
+      "reason": "retired-IDE dashboard job/artifact helper; zero live callers (market_evidence and formal_bundle_market_events retained)",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "8d4ca2131e5a73e6cfeccb9ac986ed06372ca7b2ff786ba8b3599807c2f8c08d",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "backtest_runner",
+      "path": "src/dashboard/backtest_runner.py",
+      "reason": "retired-IDE dashboard job/artifact helper; zero live callers (market_evidence and formal_bundle_market_events retained)",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "e49436d18442ec6db74f8da83ab11e3ba9f74ce958b3752bc32fc628a741d85f",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "data_update_job",
+      "path": "src/dashboard/data_update_job.py",
+      "reason": "retired-IDE dashboard job/artifact helper; zero live callers (market_evidence and formal_bundle_market_events retained)",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "5002b03ed7c2c95f8c7bc3f4d5bcc82ebb8b08d9c4712e745ce24f97d76b3e71",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "data_update_runner",
+      "path": "src/dashboard/data_update_runner.py",
+      "reason": "retired-IDE dashboard job/artifact helper; zero live callers (market_evidence and formal_bundle_market_events retained)",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "4a6fca5590cb3a42e59aa7c64bc936b450c59d6f300cc73d60fef06f4ab0c922",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "run_deletion",
+      "path": "src/dashboard/run_deletion.py",
+      "reason": "retired-IDE dashboard job/artifact helper; zero live callers (market_evidence and formal_bundle_market_events retained)",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "a65e4b643fd0469bb24bb46a2f18c87e5a0bbf66ec264277944f79107acbed08",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "run_lookup",
+      "path": "src/dashboard/run_lookup.py",
+      "reason": "retired-IDE dashboard job/artifact helper; zero live callers (market_evidence and formal_bundle_market_events retained)",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "a417dca29bacce96717c57eb351eb19ad994e2542af4b22930ad1a1a53128cec",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "service_factory",
+      "path": "src/common/service_factory.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "d0449b5b660fb6405c143edc60fc5a7c35395c2384cbd232e8870035dc54cc98",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "champion_manager",
+      "path": "src/assistant/champion_manager.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "f4648cd40743f3d68d3df8b1b4c65a7c830cba7b863262983aea8579e2d09626",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "job_coordinator",
+      "path": "src/assistant/job_coordinator.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "f8adcb240836a7def4e81d76b23605514b6962b3d5c1779d0a1860f1eba3817a",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "job_service",
+      "path": "src/assistant/job_service.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "340bfffce95f0ab08626306321ffe1936cb6aa6ab33e82a9e53af179f4da29ac",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "artifact_gateway",
+      "path": "src/assistant/services/artifact_gateway.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "2a8e4c0ba7766655fdef23b9a156be7eee076dbe8ffb2b57cc7c27f415d70682",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "backtest_service",
+      "path": "src/assistant/services/backtest_service.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "927f4f65414c514d475f4001f0586c7e3e263a84609ec6a0a62662669256342e",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "data_service",
+      "path": "src/assistant/services/data_service.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "87acc97b3b1bd947d262f65fe606a0b8c8581ca47f9457abd6a74cf2e2a7fdcf",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "model_service",
+      "path": "src/assistant/services/model_service.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "09974bba68e40701e7e296d560d48546b5ef8c8d38997f2fcaa6ee5ca05ac366",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "report_service",
+      "path": "src/assistant/services/report_service.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "4bfca53a758f7275cb1bcf55c1f4dd2a97d30a72d9b0d1b1882a21f6ccf9e374",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "strategy_compiler_service",
+      "path": "src/assistant/services/strategy_compiler_service.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "8683b11b2fe71878286594b18eb16fc554bb68ce062ba893edd9914bcef46dd2",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "training_service",
+      "path": "src/assistant/services/training_service.py",
+      "reason": "retired-IDE assistant service/job/champion module; zero live callers outside dead service_factory and paired tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "53b0d0e63ffc9b1c4fec9fc0d939ffef2655c7efe100a56b4d802f42fa91211a",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "Dockerfile",
+      "path": "qlib-dashboard/Dockerfile.ui",
+      "reason": "retired frontend container leftover; zero callers in workflows, scripts, or tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "e7f18d80a30e3b214c593a9df102c182c8902c8dfb3dc89b14326fcc35520224",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "nginx",
+      "path": "qlib-dashboard/nginx.conf",
+      "reason": "retired frontend container leftover; zero callers in workflows, scripts, or tests",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "3026832bf4f6f18be72050d905501b8461ad51ef24735b29c42f319c7b62b9d5",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "benchmark_optimal_model",
+      "path": "scripts/benchmark_optimal_model.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "328db4914ad63f5a88e6e93a49b844229dcdc84ae9586c4894435303d8abe96b",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "build_fundamental_acceleration_scores",
+      "path": "scripts/build_fundamental_acceleration_scores.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "a8355ab36031e9581b66e65ade3d611e8e2b5031a1a8cfe1f3bb0bad8357289c",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "bump_version",
+      "path": "scripts/bump_version.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "2193f07059fc9dcc0f6b17fc2a2171114066bae6910d06c32b1bd99329b794b3",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "create_universes",
+      "path": "scripts/create_universes.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "2332f5ed9ea1bff92f3e8ba47653b8e569e8f3d30eaed84138ef671da5bf137e",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "audit_byd_secondary_raw",
+      "path": "scripts/data/audit_byd_secondary_raw.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "409a770a68bde23894799a2d4eadc9622608eeeadaf920a1acc07cf6b78b3a93",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "build_515180_canonical_bundle_v2",
+      "path": "scripts/data/build_515180_canonical_bundle_v2.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "00144d4af5e97c831a68361b94d36a235f929890822f5ff18f9ca8a307233478",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "build_byd_canonical_bundle",
+      "path": "scripts/data/build_byd_canonical_bundle.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "3796c5e83dc09c3fba9f781c079c9fabd8aa90c0db3d3ca4ed7069c3d7ffc3ab",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "finalize_byd_canonical_evidence",
+      "path": "scripts/data/finalize_byd_canonical_evidence.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "c892a90594fe6aec39e8fdf14363ae022a63f977f8c371b0710257bad131908b",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "materialize_missing_personal_evidence",
+      "path": "scripts/data/materialize_missing_personal_evidence.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "19d9e76f97eaf27747943937d9a4cfb98c1d1d5d558fdc83036898e953174cf5",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "seal_byd_canonical_manifest",
+      "path": "scripts/data/seal_byd_canonical_manifest.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "4beafb2c71445d047aa72993c3d9fe853dab9e5ce6707c2cfff12659bc3deca7",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "generate_breakfast",
+      "path": "scripts/generate_breakfast.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "c71b2b0fe6e41982f244bccf0e59e21afe1505bf5c3a6f1d33c08c1860b4fdc7",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "patch_metrics",
+      "path": "scripts/patch_metrics.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "2419e42bc33710044453851cdbddf4ddcf480970a7b4fd130f6e1bfc6a3417be",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "run_byd_515180_allocation",
+      "path": "scripts/run_byd_515180_allocation.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "606922bf31ec94ae539d9d4341fbde7135ecfe1a82ffe7f9f6522e2fdf412b77",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "run_byd_factor_discovery_v2",
+      "path": "scripts/run_byd_factor_discovery_v2.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "12ff7c8e1420d001d02944ab06b3fbdb923261c00ea2cc33dd9a186acddb41ae",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "run_extended_model_research",
+      "path": "scripts/run_extended_model_research.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "94f437fd4624cd0f867c2c21b3de5d8e2b9bc754fddb5166714679342d730bb4",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "run_us_x1_1_sector_cap_shadow",
+      "path": "scripts/run_us_x1_1_sector_cap_shadow.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "a946c8364382d2b81aa2af01624d0960a7f4124797f212d1f74d5e9d43dd7f75",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "add_global_features",
+      "path": "scripts/utils/add_global_features.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "fb2f4c6e857a4eed9458436c09e60acd95b58cd3211ca8c3c3adcd1ac1708929",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "check_features",
+      "path": "scripts/utils/check_features.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "212efada0c9653e13e264b53358e9e92c43876d24fcd00f31575b82209a607f8",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "fix_benchmarks",
+      "path": "scripts/utils/fix_benchmarks.py",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "be4256a1277cbb5e54f49b0d331a95dbe4c90caa632d891279aac55db53f707c",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "metadata",
+      "path": "scripts/artifacts/metadata/metadata.db",
+      "reason": "zero-caller orphan script; no live code, test, workflow, active doc, or sealed evidence provenance caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "5e9c5282ec79548c3eb3888a864fe49b1e78dd648cdce3d6612304c279ad1511",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_5d_return_workflow",
+      "path": "configs/cn_5d_return_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "bf53375c3bdf02fb17dd69d71dc9fd4e886f181b9975a48f0af79927b549235c",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_benchmark_excess_workflow",
+      "path": "configs/cn_benchmark_excess_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "5c60a99bfe2b0680a1b140b3984d0d448989e19726953b1c079f285eca19f41f",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_enhanced_plus_workflow",
+      "path": "configs/cn_enhanced_plus_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "4a8476dc255ecb264c1c9e1fe6f31ecae52fd32740501806d7f4191e221cb233",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_equal_weight_workflow",
+      "path": "configs/cn_equal_weight_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "59392cbaa278eaafd73b2b1b64ba302cd70ca7d89d9470796c734249b878b8ae",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_excess_73",
+      "path": "configs/cn_excess_73.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "ac2b7d11e8c5387d3cc91d8e4f205fad1731ab05c8519fbb271ddb07b4340519",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_excess_mean_workflow",
+      "path": "configs/cn_excess_mean_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "51b8c98bc7046612ef9e59e824e764314c75f4dac4c0921184ee0e39901201cb",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_lgbm_workflow",
+      "path": "configs/cn_lgbm_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "f838083c9ddfd95e69c23a699264617afd71a7d2cb4dea85c46c835b38c65a9a",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_linear_workflow",
+      "path": "configs/cn_linear_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "92cc2dffb437affa90477cbbbe1504f660bb49754e45a41af6c2fac61638568a",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_long_train_workflow",
+      "path": "configs/cn_long_train_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "24e4c62c87182a4c977d4d0fc67b9e90975b8046f6d2fe6eda36a8b7e0241ab5",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_rank_workflow",
+      "path": "configs/cn_rank_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "1e7a3d7bfd52680636a1d522d07af204ddabd9f4b4444c25e70892eeb4903906",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "cn_short_train_workflow",
+      "path": "configs/cn_short_train_workflow.yaml",
+      "reason": "zero-caller legacy Qlib root workflow config; no code, workflow, or test caller",
+      "retired_at": "2026-12-06",
+      "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
+      "source_git_blob_sha256": "23fbe48dddca8c7e8532d6d185cf251bfd11a3fb592e4185a5abdd843ead071f",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
     }
   ]
 }
