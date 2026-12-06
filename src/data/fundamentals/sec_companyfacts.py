@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
 from src.data.fundamentals.event_store import FundamentalEvent, normalize_event_record
+from src.data.provider_timeout import is_timeout_exception
 from src.data.sec_transport import SecTransport, SecTransportError, read_sec_json_response
 
 SEC_DATA_ROOT = "https://data.sec.gov"
@@ -22,6 +23,10 @@ DEFAULT_SEC_USER_AGENT = (
 
 class SecCompanyFactsError(ValueError):
     pass
+
+
+class SecCompanyFactsTimeoutError(SecCompanyFactsError, TimeoutError):
+    """Raised when an SEC companyfacts HTTP request times out."""
 
 
 def resolve_sec_user_agent(value: str | None = None) -> str:
@@ -83,6 +88,10 @@ class SecCompanyFactsClient:
             SecTransportError,
             json.JSONDecodeError,
         ) as exc:
+            if is_timeout_exception(exc):
+                raise SecCompanyFactsTimeoutError(
+                    f"SEC companyfacts request timed out for CIK{normalized}: {type(exc).__name__}"
+                ) from None
             raise SecCompanyFactsError(
                 f"SEC companyfacts request failed for CIK{normalized}: {type(exc).__name__}"
             ) from None
@@ -122,6 +131,7 @@ def companyfacts_to_events(
     exchange: str,
     field_map: Mapping[str, Mapping[str, str]],
     retrieved_at: str,
+    filed_after: str | None = None,
 ) -> list[FundamentalEvent]:
     """Convert official SEC company facts into conservative PIT events."""
 
@@ -181,6 +191,8 @@ def companyfacts_to_events(
             if form not in {"10-Q", "10-K", "20-F", "40-F", "6-K"}:
                 continue
             if not filed or not end or not accession or row.get("val") is None:
+                continue
+            if filed_after and filed[:10] <= filed_after[:10]:
                 continue
             try:
                 reported_at, available_at = _availability(filed)

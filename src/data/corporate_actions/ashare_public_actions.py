@@ -13,6 +13,10 @@ from src.data.corporate_actions.event_store import (
     CorporateActionEvent,
     normalize_corporate_action,
 )
+from src.data.provider_timeout import (
+    DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    bounded_requests_timeout,
+)
 
 CST = timezone(timedelta(hours=8))
 
@@ -157,6 +161,8 @@ def eastmoney_dividend_to_events(
 class AsharePublicActionClient:
     """Credential-free AKShare transport for Eastmoney and CNINFO actions."""
 
+    request_timeout_seconds: float = DEFAULT_REQUEST_TIMEOUT_SECONDS
+
     def _akshare(self) -> Any:
         try:
             import akshare as ak
@@ -165,43 +171,47 @@ class AsharePublicActionClient:
         return ak
 
     def fetch_dividends(self, *, symbol: str) -> pd.DataFrame:
-        try:
-            return self._akshare().stock_fhps_detail_em(symbol=symbol)
-        except TypeError as exc:
-            # AKShare currently dereferences result["pages"] when Eastmoney
-            # explicitly returns result=null for a symbol with no dividend
-            # records. Confirm the provider's exact empty response before
-            # converting it to an empty frame; every other failure remains
-            # fail-closed.
-            if str(exc) != "'NoneType' object is not subscriptable":
+        with bounded_requests_timeout(self.request_timeout_seconds):
+            try:
+                return self._akshare().stock_fhps_detail_em(symbol=symbol)
+            except TypeError as exc:
+                # AKShare currently dereferences result["pages"] when Eastmoney
+                # explicitly returns result=null for a symbol with no dividend
+                # records. Confirm the provider's exact empty response before
+                # converting it to an empty frame; every other failure remains
+                # fail-closed.
+                if str(exc) != "'NoneType' object is not subscriptable":
+                    raise
+                response = requests.get(
+                    "https://datacenter-web.eastmoney.com/api/data/v1/get",
+                    params={
+                        "sortColumns": "REPORT_DATE",
+                        "sortTypes": "-1",
+                        "pageSize": "500",
+                        "pageNumber": "1",
+                        "reportName": "RPT_SHAREBONUS_DET",
+                        "columns": "ALL",
+                        "quoteColumns": "",
+                        "js": '{"data":(x),"pages":(tp)}',
+                        "source": "WEB",
+                        "client": "WEB",
+                        "filter": f'(SECURITY_CODE="{symbol}")',
+                    },
+                    timeout=(
+                        min(10.0, self.request_timeout_seconds),
+                        self.request_timeout_seconds,
+                    ),
+                )
+                response.raise_for_status()
+                payload = response.json()
+                if (
+                    payload.get("success") is False
+                    and payload.get("code") == 9201
+                    and payload.get("message") == "返回数据为空"
+                    and payload.get("result") is None
+                ):
+                    return pd.DataFrame()
                 raise
-            response = requests.get(
-                "https://datacenter-web.eastmoney.com/api/data/v1/get",
-                params={
-                    "sortColumns": "REPORT_DATE",
-                    "sortTypes": "-1",
-                    "pageSize": "500",
-                    "pageNumber": "1",
-                    "reportName": "RPT_SHAREBONUS_DET",
-                    "columns": "ALL",
-                    "quoteColumns": "",
-                    "js": '{"data":(x),"pages":(tp)}',
-                    "source": "WEB",
-                    "client": "WEB",
-                    "filter": f'(SECURITY_CODE="{symbol}")',
-                },
-                timeout=20,
-            )
-            response.raise_for_status()
-            payload = response.json()
-            if (
-                payload.get("success") is False
-                and payload.get("code") == 9201
-                and payload.get("message") == "返回数据为空"
-                and payload.get("result") is None
-            ):
-                return pd.DataFrame()
-            raise
 
     def fetch_share_changes(
         self,
@@ -210,9 +220,10 @@ class AsharePublicActionClient:
         start_date: str,
         end_date: str,
     ) -> pd.DataFrame:
-        return self._akshare().stock_share_change_cninfo(
-            symbol=symbol, start_date=start_date, end_date=end_date
-        )
+        with bounded_requests_timeout(self.request_timeout_seconds):
+            return self._akshare().stock_share_change_cninfo(
+                symbol=symbol, start_date=start_date, end_date=end_date
+            )
 
     def fetch_allotments(
         self,
@@ -221,6 +232,7 @@ class AsharePublicActionClient:
         start_date: str,
         end_date: str,
     ) -> pd.DataFrame:
-        return self._akshare().stock_allotment_cninfo(
-            symbol=symbol, start_date=start_date, end_date=end_date
-        )
+        with bounded_requests_timeout(self.request_timeout_seconds):
+            return self._akshare().stock_allotment_cninfo(
+                symbol=symbol, start_date=start_date, end_date=end_date
+            )

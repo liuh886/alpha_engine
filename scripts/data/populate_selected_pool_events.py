@@ -4,33 +4,73 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import pandas as pd
 import yaml
 
-
+from src.data.cn_selected_pool_event_sources import (
+    populate_cn_selected_pool_event_sources,
+)
 from src.data.corporate_actions.yfinance_events import (
     fetch_yfinance_actions,
     yfinance_actions_to_corporate_actions,
 )
-
+from src.data.exact_frame_cache import (
+    ExactFrameCache,
+    filter_frame_by_cutoff,
+    merge_append_only_events,
+    merge_append_only_frames,
+)
+from src.data.fundamentals.event_store import FundamentalEvent, normalize_event_record
 from src.data.fundamentals.sec_companyfacts import (
     SecCompanyFactsClient,
     companyfacts_to_events,
 )
-
-from src.data.cn_selected_pool_event_sources import (
-    populate_cn_selected_pool_event_sources,
-)
 from src.data.model_data_bundle import ComponentSpec, build_model_data_bundle
+from src.data.provider_timeout import (
+    DEFAULT_PER_SYMBOL_TIMEOUT_SECONDS,
+    DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    is_timeout_exception,
+    run_with_deadline,
+)
 from src.data.selected_pool_event_population import (
     SymbolPopulation,
     publish_selected_pool_event_bundle,
     verify_selected_pool_event_bundle,
 )
+
+_FUNDAMENTAL_EVENT_COLUMNS = (
+    "market",
+    "symbol",
+    "exchange",
+    "entity_id",
+    "fiscal_period_end",
+    "fiscal_year",
+    "fiscal_period",
+    "reported_at",
+    "available_at",
+    "filing_type",
+    "source_provider",
+    "source_document_id",
+    "source_endpoint",
+    "field",
+    "value",
+    "unit",
+    "currency",
+    "is_quarterly",
+    "is_derived",
+    "derivation_rule",
+    "revision_sequence",
+    "supersedes_event_id",
+    "retrieved_at",
+    "source_hash",
+    "event_id",
+)
+_YFINANCE_DATE_COLUMNS = ("Date", "date", "index")
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -110,6 +150,71 @@ def _fixture_population(symbols: list[str], *, kind: str) -> dict[str, SymbolPop
     }
 
 
+def _events_to_frame(events: list[FundamentalEvent]) -> pd.DataFrame:
+    if not events:
+        return pd.DataFrame(columns=list(_FUNDAMENTAL_EVENT_COLUMNS))
+    return pd.DataFrame([event.to_dict() for event in events])
+
+
+def _frame_to_fundamental_events(frame: pd.DataFrame) -> list[FundamentalEvent]:
+    if frame is None or frame.empty:
+        return []
+    events: list[FundamentalEvent] = []
+    for raw in frame.to_dict(orient="records"):
+        record = {
+            str(key): ("" if (key in {"derivation_rule", "supersedes_event_id"} and pd.isna(val)) else val)
+            for key, val in raw.items()
+        }
+        record["is_quarterly"] = bool(record.get("is_quarterly", False))
+        record["is_derived"] = bool(record.get("is_derived", False))
+        events.append(normalize_event_record(record))
+    return events
+
+
+def _normalize_yfinance_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    if frame is None or frame.empty:
+        return pd.DataFrame(columns=["Date", "Dividends", "Stock Splits"])
+    normalized = frame.copy()
+    if any(col in normalized.columns for col in _YFINANCE_DATE_COLUMNS):
+        normalized = normalized.reset_index(drop=True)
+    else:
+        normalized = normalized.reset_index()
+    if "index" in normalized.columns and "Date" not in normalized.columns:
+        normalized = normalized.rename(columns={"index": "Date"})
+    return normalized
+
+
+def _filter_us_fundamental_events_pit(
+    events: list[FundamentalEvent],
+    cutoff_date: date | None,
+) -> list[FundamentalEvent]:
+    if cutoff_date is None:
+        return events
+    return [
+        event
+        for event in events
+        if datetime.fromisoformat(event.available_at).date() <= cutoff_date
+    ]
+
+
+def _filter_us_action_events_pit(
+    events: list[Any],
+    cutoff_date: date | None,
+) -> list[Any]:
+    if cutoff_date is None:
+        return events
+    kept: list[Any] = []
+    for event in events:
+        avail = (
+            datetime.fromisoformat(event.announced_at).date()
+            if event.announced_at
+            else date.fromisoformat(event.effective_date)
+        )
+        if avail <= cutoff_date:
+            kept.append(event)
+    return kept
+
+
 def _populate_us(
     symbols: list[str],
     field_map: dict[str, Any],
@@ -117,15 +222,32 @@ def _populate_us(
     *,
     identity_mapping_path: Path,
     sec_client: SecCompanyFactsClient | None = None,
+    end_date: str | None = None,
+    source_cache_root: Path | None = None,
+    refresh_source_cache: bool = False,
+    per_symbol_timeout_seconds: float = DEFAULT_PER_SYMBOL_TIMEOUT_SECONDS,
+    request_timeout_seconds: float = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    source_reuse_out: dict[str, Any] | None = None,
 ) -> tuple[dict[str, SymbolPopulation], dict[str, SymbolPopulation]]:
     mapping = _sec_mapping(symbols, identity_mapping_path)
-    sec = sec_client or SecCompanyFactsClient()
+    sec = sec_client or SecCompanyFactsClient(
+        timeout_seconds=min(float(request_timeout_seconds), float(per_symbol_timeout_seconds))
+    )
+    cutoff_date = date.fromisoformat(end_date) if end_date else None
+    cache_root = Path(source_cache_root) if source_cache_root is not None else None
     fundamentals: dict[str, SymbolPopulation] = {}
     actions: dict[str, SymbolPopulation] = {}
+    sec_modes: dict[str, str] = {}
+    sec_prior_cutoffs: dict[str, str] = {}
+    action_modes: dict[str, str] = {}
+    action_prior_cutoffs: dict[str, str] = {}
+    timed_out_receipts: list[dict[str, Any]] = []
+
     for symbol in symbols:
         identity = mapping[symbol]
         cik = identity["cik"]
         if not cik:
+            sec_modes[symbol] = "identity_missing"
             fundamentals[symbol] = SymbolPopulation(
                 symbol,
                 "identity_missing",
@@ -134,16 +256,92 @@ def _populate_us(
                 "SEC registrant CIK is not applicable or unavailable",
             )
         else:
+            sec_started = perf_counter()
+            sec_cache = (
+                ExactFrameCache(cache_root / "fundamentals" / symbol / "sec_companyfacts")
+                if cache_root is not None and end_date is not None
+                else None
+            )
+            sec_identity = {
+                "market": "us",
+                "symbol": symbol,
+                "exchange": "US",
+                "cik": cik,
+                "cutoff": end_date or "",
+                "source_provider": "sec_companyfacts",
+            }
             try:
-                payload = sec.fetch_companyfacts(cik)
-                events = companyfacts_to_events(
-                    payload,
-                    symbol=symbol,
-                    cik=cik,
-                    exchange="US",
-                    field_map=field_map,
-                    retrieved_at=retrieved_at,
+                exact_sec = (
+                    sec_cache.load_exact(identity=sec_identity, frame_names=["events"])
+                    if sec_cache is not None and not refresh_source_cache
+                    else None
                 )
+                if exact_sec is not None:
+                    events = _filter_us_fundamental_events_pit(
+                        _frame_to_fundamental_events(exact_sec.frames["events"]),
+                        cutoff_date,
+                    )
+                    sec_modes[symbol] = "exact_hit"
+                else:
+                    prior_sec = (
+                        sec_cache.find_latest_prior(
+                            identity=sec_identity,
+                            frame_names=["events"],
+                        )
+                        if sec_cache is not None and not refresh_source_cache
+                        else None
+                    )
+                    payload = run_with_deadline(
+                        lambda c=cik: sec.fetch_companyfacts(c),
+                        timeout_seconds=per_symbol_timeout_seconds,
+                        request_timeout_seconds=request_timeout_seconds,
+                        label=f"sec_companyfacts:{symbol}",
+                    )
+                    if prior_sec is not None and end_date is not None:
+                        prior_events = _frame_to_fundamental_events(
+                            prior_sec.frames["events"]
+                        )
+                        # Include filings on prior_cutoff itself because available_at is filed + 1 day.
+                        filed_floor = (
+                            date.fromisoformat(prior_sec.cutoff) - timedelta(days=1)
+                        ).isoformat()
+                        delta_events = companyfacts_to_events(
+                            payload,
+                            symbol=symbol,
+                            cik=cik,
+                            exchange="US",
+                            field_map=field_map,
+                            retrieved_at=retrieved_at,
+                            filed_after=filed_floor,
+                        )
+                        merged = merge_append_only_events(
+                            prior_events,
+                            delta_events,
+                            prior_cutoff=prior_sec.cutoff,
+                            requested_cutoff=end_date,
+                        )
+                        events = list(merged.events)
+                        sec_modes[symbol] = "delta_hit"
+                        sec_prior_cutoffs[symbol] = prior_sec.cutoff
+                    else:
+                        events = _filter_us_fundamental_events_pit(
+                            companyfacts_to_events(
+                                payload,
+                                symbol=symbol,
+                                cik=cik,
+                                exchange="US",
+                                field_map=field_map,
+                                retrieved_at=retrieved_at,
+                            ),
+                            cutoff_date,
+                        )
+                        sec_modes[symbol] = "full_fetch"
+                    if sec_cache is not None:
+                        sec_cache.write_exact(
+                            identity=sec_identity,
+                            retrieved_at=retrieved_at,
+                            frames={"events": _events_to_frame(events)},
+                        )
                 fundamentals[symbol] = SymbolPopulation(
                     symbol,
                     "ready" if events else "partial",
@@ -151,36 +349,165 @@ def _populate_us(
                     ["sec_companyfacts"],
                 )
             except Exception as exc:
+                elapsed_ms = max(0, int(round((perf_counter() - sec_started) * 1000)))
+                timed_out = is_timeout_exception(exc)
+                status = "provider_timeout" if timed_out else "provider_missing"
+                sec_modes[symbol] = "timeout" if timed_out else "failed"
+                error_text = f"{type(exc).__name__}: {exc}"
+                if timed_out:
+                    timed_out_receipts.append(
+                        {
+                            "symbol": symbol,
+                            "lane": "sec_companyfacts",
+                            "status": "provider_timeout",
+                            "duration_ms": elapsed_ms,
+                            "error": error_text,
+                        }
+                    )
                 fundamentals[symbol] = SymbolPopulation(
                     symbol,
-                    "provider_missing",
+                    status,
                     [],
                     ["sec_companyfacts"],
-                    f"{type(exc).__name__}: {exc}",
+                    error_text,
                 )
+
+        action_started = perf_counter()
+        action_cache = (
+            ExactFrameCache(cache_root / "corporate_actions" / symbol / "yfinance_actions")
+            if cache_root is not None and end_date is not None
+            else None
+        )
+        action_identity = {
+            "market": "us",
+            "symbol": symbol,
+            "exchange": "US",
+            "cutoff": end_date or "",
+            "source_provider": "yfinance_actions",
+        }
         try:
-            frame = fetch_yfinance_actions(symbol)
-            events = yfinance_actions_to_corporate_actions(
-                frame,
-                symbol=symbol,
-                exchange="US",
-                entity_id=identity["entity_id"],
-                retrieved_at=retrieved_at,
+            exact_action = (
+                action_cache.load_exact(identity=action_identity, frame_names=["actions"])
+                if action_cache is not None and not refresh_source_cache
+                else None
+            )
+            if exact_action is not None:
+                action_frame = exact_action.frames["actions"]
+                action_retrieved_at = exact_action.retrieved_at
+                action_modes[symbol] = "exact_hit"
+            else:
+                prior_action = (
+                    action_cache.find_latest_prior(
+                        identity=action_identity,
+                        frame_names=["actions"],
+                    )
+                    if action_cache is not None and not refresh_source_cache
+                    else None
+                )
+                raw_frame = run_with_deadline(
+                    lambda s=symbol: fetch_yfinance_actions(s),
+                    timeout_seconds=per_symbol_timeout_seconds,
+                    request_timeout_seconds=request_timeout_seconds,
+                    label=f"yfinance_actions:{symbol}",
+                )
+                normalized_frame = _normalize_yfinance_frame(raw_frame)
+                if prior_action is not None and end_date is not None:
+                    merged_actions = merge_append_only_frames(
+                        prior_action.frames["actions"],
+                        normalized_frame,
+                        prior_cutoff=prior_action.cutoff,
+                        requested_cutoff=end_date,
+                        date_columns=_YFINANCE_DATE_COLUMNS,
+                        key_columns=_YFINANCE_DATE_COLUMNS,
+                        require_delta_after_prior=True,
+                    )
+                    action_frame = merged_actions.frame
+                    action_modes[symbol] = "delta_hit"
+                    action_prior_cutoffs[symbol] = prior_action.cutoff
+                else:
+                    if end_date is not None:
+                        action_frame, _ = filter_frame_by_cutoff(
+                            normalized_frame,
+                            requested_cutoff=end_date,
+                            date_columns=_YFINANCE_DATE_COLUMNS,
+                        )
+                    else:
+                        action_frame = normalized_frame
+                    action_modes[symbol] = "full_fetch"
+                action_retrieved_at = retrieved_at
+                if action_cache is not None:
+                    action_cache.write_exact(
+                        identity=action_identity,
+                        retrieved_at=action_retrieved_at,
+                        frames={"actions": action_frame},
+                    )
+            action_events = _filter_us_action_events_pit(
+                yfinance_actions_to_corporate_actions(
+                    action_frame,
+                    symbol=symbol,
+                    exchange="US",
+                    entity_id=identity["entity_id"],
+                    retrieved_at=action_retrieved_at,
+                ),
+                cutoff_date,
             )
             actions[symbol] = SymbolPopulation(
                 symbol,
-                "ready" if events else "no_event_observed",
-                events,
+                "ready" if action_events else "no_event_observed",
+                action_events,
                 ["yfinance_actions"],
             )
         except Exception as exc:
+            elapsed_ms = max(0, int(round((perf_counter() - action_started) * 1000)))
+            timed_out = is_timeout_exception(exc)
+            status = "provider_timeout" if timed_out else "provider_missing"
+            action_modes[symbol] = "timeout" if timed_out else "failed"
+            error_text = f"{type(exc).__name__}: {exc}"
+            if timed_out:
+                timed_out_receipts.append(
+                    {
+                        "symbol": symbol,
+                        "lane": "yfinance_actions",
+                        "status": "provider_timeout",
+                        "duration_ms": elapsed_ms,
+                        "error": error_text,
+                    }
+                )
             actions[symbol] = SymbolPopulation(
                 symbol,
-                "provider_missing",
+                status,
                 [],
                 ["yfinance_actions"],
-                f"{type(exc).__name__}: {exc}",
+                error_text,
             )
+
+    if source_reuse_out is not None:
+        all_modes = [*sec_modes.values(), *action_modes.values()]
+        source_reuse_out.update(
+            {
+                "timeout_policy": {
+                    "per_symbol_timeout_seconds": float(per_symbol_timeout_seconds),
+                    "request_timeout_seconds": float(request_timeout_seconds),
+                },
+                "timed_out_symbols": timed_out_receipts,
+                "cache_reuse_summary": {
+                    "exact_hits": sum(mode == "exact_hit" for mode in all_modes),
+                    "delta_hits": sum(mode == "delta_hit" for mode in all_modes),
+                    "full_fetches": sum(mode == "full_fetch" for mode in all_modes),
+                    "timeouts": sum(mode == "timeout" for mode in all_modes),
+                    "failures": sum(mode == "failed" for mode in all_modes),
+                },
+                "fundamentals": {
+                    "transport": sec.transport_evidence(),
+                    "cache_modes": sec_modes,
+                    "prior_cutoffs": sec_prior_cutoffs,
+                },
+                "corporate_actions": {
+                    "cache_modes": action_modes,
+                    "prior_cutoffs": action_prior_cutoffs,
+                },
+            }
+        )
     return fundamentals, actions
 
 
@@ -201,6 +528,16 @@ def main() -> int:
     parser.add_argument("--frontend-data-dir", type=Path, default=None)
     parser.add_argument("--source-cache-root", type=Path, default=None)
     parser.add_argument("--refresh-source-cache", action="store_true")
+    parser.add_argument(
+        "--per-symbol-timeout-seconds",
+        type=float,
+        default=DEFAULT_PER_SYMBOL_TIMEOUT_SECONDS,
+    )
+    parser.add_argument(
+        "--request-timeout-seconds",
+        type=float,
+        default=DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    )
     parser.add_argument(
         "--verify-only",
         action="store_true",
@@ -242,15 +579,27 @@ def main() -> int:
         actions = _fixture_population(symbols, kind="corporate_actions")
         source_reuse = None
     elif args.market == "us":
-        sec_client = SecCompanyFactsClient()
+        sec_client = SecCompanyFactsClient(
+            timeout_seconds=min(
+                float(args.request_timeout_seconds),
+                float(args.per_symbol_timeout_seconds),
+            )
+        )
+        us_source_reuse: dict[str, Any] = {}
         fundamentals, actions = _populate_us(
             symbols,
             contract["fundamental_fields"]["us"],
             retrieved_at,
             identity_mapping_path=Path(str(market_contract["identity_mapping"])),
             sec_client=sec_client,
+            end_date=args.cutoff,
+            source_cache_root=args.source_cache_root,
+            refresh_source_cache=args.refresh_source_cache,
+            per_symbol_timeout_seconds=args.per_symbol_timeout_seconds,
+            request_timeout_seconds=args.request_timeout_seconds,
+            source_reuse_out=us_source_reuse,
         )
-        source_reuse = {"fundamentals": {"transport": sec_client.transport_evidence()}}
+        source_reuse = us_source_reuse
     else:
         population = populate_cn_selected_pool_event_sources(
             symbols,
@@ -260,10 +609,12 @@ def main() -> int:
             end_date=args.cutoff,
             source_cache_root=args.source_cache_root,
             refresh_source_cache=args.refresh_source_cache,
+            per_symbol_timeout_seconds=args.per_symbol_timeout_seconds,
+            request_timeout_seconds=args.request_timeout_seconds,
         )
         fundamentals = population.fundamentals
         actions = population.corporate_actions
-        source_reuse = population.source_reuse
+        source_reuse = dict(population.source_reuse)
 
     manifest = publish_selected_pool_event_bundle(
         market=args.market,
