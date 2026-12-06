@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from threading import Lock
+import time
 from typing import Any
 
 import pandas as pd
@@ -66,14 +67,24 @@ class MarketDataRouter:
         adapters: Iterable[MarketDataAdapter],
         policy: dict | None = None,
         failure_threshold: int | None = None,
+        cache_ttl_seconds: float | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
     ):
         self._adapters = {adapter.name: adapter for adapter in adapters}
         self._policy = policy or {}
         if failure_threshold is not None and failure_threshold < 1:
             raise ValueError("failure_threshold must be at least 1")
+        if cache_ttl_seconds is not None and cache_ttl_seconds < 0.0:
+            raise ValueError("cache_ttl_seconds must be non-negative")
         self._failure_threshold = failure_threshold
+        self._cache_ttl_seconds = cache_ttl_seconds
+        self._monotonic = monotonic
         self._group_failures: dict[str, int] = {}
         self._open_groups: set[str] = set()
+        self._response_cache: dict[
+            tuple[str, str, str, str | None, bool, bool],
+            tuple[float, RouterResponse],
+        ] = {}
         self._state_lock = Lock()
 
     @staticmethod
@@ -160,6 +171,26 @@ class MarketDataRouter:
                 "open_source_families": sorted(self._open_groups),
             }
 
+    @staticmethod
+    def _clone_response(response: RouterResponse) -> RouterResponse:
+        result = response.result
+        if result is None:
+            return RouterResponse(result=None, attempts=list(response.attempts))
+        cloned_df = result.df.copy(deep=True) if result.df is not None else result.df
+        cloned_result = FetchResult(
+            provider=result.provider,
+            symbol=result.symbol,
+            market=result.market,
+            start=result.start,
+            end=result.end,
+            df=cloned_df,
+            provider_symbol=result.provider_symbol,
+            provenance=(
+                dict(result.provenance) if result.provenance is not None else None
+            ),
+        )
+        return RouterResponse(result=cloned_result, attempts=list(response.attempts))
+
     def fetch_daily_bars(
         self,
         *,
@@ -183,6 +214,23 @@ class MarketDataRouter:
         if target is not None and pd.isna(target):
             raise ValueError("prefer_complete_end requires a valid end")
         req = FetchRequest(symbol=symbol, market=market, start=start, end=end)
+        cache_key = (
+            str(market or "").strip().lower(),
+            str(symbol or "").strip().upper(),
+            str(start or "").strip(),
+            str(end).strip() if end is not None else None,
+            bool(validate),
+            bool(prefer_complete_end),
+        )
+        if self._cache_ttl_seconds and self._cache_ttl_seconds > 0.0:
+            now = self._monotonic()
+            with self._state_lock:
+                cached = self._response_cache.get(cache_key)
+                if cached is not None:
+                    expires_at, cached_response = cached
+                    if now < expires_at:
+                        return self._clone_response(cached_response)
+                    self._response_cache.pop(cache_key, None)
         attempts: list[RouterAttempt] = []
         latest_result: FetchResult | None = None
         latest_date: pd.Timestamp | None = None
@@ -282,7 +330,13 @@ class MarketDataRouter:
                         **context,
                     )
                 )
-                return RouterResponse(result=result, attempts=attempts)
+                response = RouterResponse(result=result, attempts=attempts)
+                if self._cache_ttl_seconds and self._cache_ttl_seconds > 0.0:
+                    expires_at = self._monotonic() + self._cache_ttl_seconds
+                    cached_copy = self._clone_response(response)
+                    with self._state_lock:
+                        self._response_cache[cache_key] = (expires_at, cached_copy)
+                return response
             except DataFetchError as exc:
                 self._record_failure(provider)
                 attempts.append(

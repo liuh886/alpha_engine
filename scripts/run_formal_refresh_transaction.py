@@ -236,11 +236,58 @@ def _ranker_refresh_requirements(
     return settled_refresh_required, mtm_refresh_required
 
 
+def _load_strategy_cutoffs(
+    *readiness_paths: Path | None,
+) -> dict[str, Mapping[str, Any]] | None:
+    merged: dict[str, Mapping[str, Any]] = {}
+    for path in readiness_paths:
+        if path is None or not path.is_file():
+            continue
+        payload = load_object(path)
+        raw = payload.get("strategy_cutoffs")
+        if not isinstance(raw, Mapping):
+            continue
+        for key, entry in raw.items():
+            if isinstance(entry, Mapping):
+                merged[str(key)] = entry
+    return merged or None
+
+
+def _resolve_strategy_target_cutoff(
+    *,
+    strategy_id: str,
+    model_id: str,
+    market_target: str,
+    accepted: str | None,
+    is_ranker: bool,
+    strategy_cutoffs: Mapping[str, Mapping[str, Any]] | None,
+) -> str:
+    """Resolve one strategy's verified target cutoff without leaking unrelated lags."""
+
+    if not strategy_cutoffs:
+        return market_target
+    entry = strategy_cutoffs.get(strategy_id) or strategy_cutoffs.get(model_id)
+    if not isinstance(entry, Mapping):
+        return market_target
+    entry_status = str(entry.get("status") or "").strip().lower()
+    raw_cutoff = entry.get("effective_cutoff")
+    if entry_status == "ready" and raw_cutoff:
+        scoped = _iso_date(raw_cutoff, label=f"{model_id} strategy cutoff")
+        return min(market_target, scoped) if is_ranker else scoped
+    if raw_cutoff:
+        scoped = _iso_date(raw_cutoff, label=f"{model_id} strategy cutoff")
+        return min(market_target, scoped)
+    if accepted is not None:
+        return accepted
+    return market_target
+
+
 def build_task_plan(
     *,
     formal_v2_root: Path,
     cutoffs: Mapping[str, str],
     generated_at: str,
+    strategy_cutoffs: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     active = load_active_strategy_catalog()
     repository = Path.cwd().resolve()
@@ -294,16 +341,32 @@ def build_task_plan(
             )
             continue
         if record is None:
-            planned_cutoffs[model_id] = market_target
+            strategy_target = _resolve_strategy_target_cutoff(
+                strategy_id=strategy.strategy_id,
+                model_id=model_id,
+                market_target=market_target,
+                accepted=None,
+                is_ranker=model_id in ranker_model_ids,
+                strategy_cutoffs=strategy_cutoffs,
+            )
+            planned_cutoffs[model_id] = strategy_target
             stale_ids.add(model_id)
             continue
         accepted = _iso_date(
             record.get("evidence_cutoff"), label=f"{model_id} formal cutoff"
         )
+        strategy_target = _resolve_strategy_target_cutoff(
+            strategy_id=strategy.strategy_id,
+            model_id=model_id,
+            market_target=market_target,
+            accepted=accepted,
+            is_ranker=model_id in ranker_model_ids,
+            strategy_cutoffs=strategy_cutoffs,
+        )
         # Accepted evidence is immutable. A transient provider regression never
         # asks a model to move backwards and never aborts unrelated strategies.
-        planned_cutoffs[model_id] = max(market_target, accepted)
-        if model_id not in ranker_model_ids and accepted < market_target:
+        planned_cutoffs[model_id] = max(strategy_target, accepted)
+        if model_id not in ranker_model_ids and accepted < strategy_target:
             stale_ids.add(model_id)
 
     for strategy in ranker_strategies:
@@ -766,6 +829,8 @@ def main() -> None:
     plan_parser.add_argument("--formal-v2-root", type=Path, required=True)
     plan_parser.add_argument("--us-provider-manifest", type=Path, required=True)
     plan_parser.add_argument("--cn-provider-manifest", type=Path, required=True)
+    plan_parser.add_argument("--us-provider-readiness", type=Path)
+    plan_parser.add_argument("--cn-provider-readiness", type=Path)
     plan_parser.add_argument("--generated-at", required=True)
     plan_parser.add_argument("--output", type=Path, required=True)
     plan_parser.add_argument("--github-output", type=Path)
@@ -811,10 +876,15 @@ def main() -> None:
 
     if args.command == "plan":
         cutoffs = _cutoffs(args.us_provider_manifest, args.cn_provider_manifest)
+        strategy_cutoffs = _load_strategy_cutoffs(
+            args.us_provider_readiness,
+            args.cn_provider_readiness,
+        )
         plan = build_task_plan(
             formal_v2_root=args.formal_v2_root,
             cutoffs=cutoffs,
             generated_at=args.generated_at,
+            strategy_cutoffs=strategy_cutoffs,
         )
         write_object(args.output, plan)
         if args.github_output:

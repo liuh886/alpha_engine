@@ -86,8 +86,24 @@ def test_hardened_cn_router_enables_tushare_only_with_token(monkeypatch):
 
 def test_hardened_us_router_reserves_tiingo_for_professional_etf_bundle(monkeypatch):
     monkeypatch.setenv("TIINGO_API_TOKEN", "test-token")
+    monkeypatch.delenv("APCA_API_KEY_ID", raising=False)
+    monkeypatch.delenv("APCA_API_SECRET_KEY", raising=False)
     router = build_hardened_router("us")
-    assert router.providers_for_market("us") == ["yfinance"]
+    assert router.providers_for_market("us") == ["yfinance", "stooq"]
+    assert "tiingo" not in router.providers_for_market("us")
+    assert router.providers_for_request("us", "VIX") == ["cboe_public"]
+    assert router.providers_for_request("us", "SPX") == ["yfinance"]
+    assert router.providers_for_request("us", "^VXN") == ["yfinance"]
+
+
+def test_hardened_us_router_enables_alpaca_sip_only_with_both_credentials(monkeypatch):
+    monkeypatch.setenv("APCA_API_KEY_ID", "key-id")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "secret-key")
+    router = build_hardened_router("us")
+    assert router.providers_for_market("us") == ["yfinance", "alpaca_sip", "stooq"]
+    assert router.providers_for_request("us", "VIX") == ["cboe_public"]
+    assert router.providers_for_request("us", "SPX") == ["yfinance"]
+    assert router.providers_for_request("us", "^VXN") == ["yfinance"]
 
 
 def test_formal_auxiliary_universe_preserves_legacy_tygo_without_substitution():

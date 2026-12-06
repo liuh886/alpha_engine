@@ -115,6 +115,7 @@ on:
       - "tests/test_router_provider_attempts.py"
       - "tests/test_pool_auxiliary_consistency.py"
       - "tests/test_resolve_formal_provider_cutoff.py"
+      - "tests/test_stooq_adapter.py"
       - "tests/test_market_data_router_circuit_breaker.py"
       - "pyproject.toml"
       - "uv.lock"
@@ -262,6 +263,7 @@ jobs:
             tests/test_selected_pool_price_publication.py \
             tests/test_selected_pool_governance.py \
             tests/test_resolve_formal_provider_cutoff.py \
+            tests/test_stooq_adapter.py \
             tests/test_router_provider_attempts.py \
             tests/test_pool_auxiliary_consistency.py \
             tests/test_market_data_router_circuit_breaker.py \
@@ -280,6 +282,7 @@ jobs:
             src/artifacts/formal_publication_delta.py \
             src/artifacts/formal_provider_cache.py \
             src/data/selected_pool_price_publication.py \
+            src/data/adapters/stooq_adapter.py \
             src/dashboard/formal_bundle_market_events.py \
             src/dashboard/market_evidence.py \
             scripts/govern_formal_provider_cache.py \
@@ -309,6 +312,7 @@ jobs:
             tests/test_selected_pool_price_publication.py \
             tests/test_selected_pool_governance.py \
             tests/test_resolve_formal_provider_cutoff.py \
+            tests/test_stooq_adapter.py \
             tests/test_router_provider_attempts.py \
             tests/test_pool_auxiliary_consistency.py \
             tests/test_market_data_router_circuit_breaker.py \
@@ -658,6 +662,12 @@ jobs:
         with:
           name: formal-provider-cn-${{ github.run_id }}
           path: artifacts/formal-refresh/provider-cn
+      - name: Download optional US provider readiness
+        continue-on-error: true
+        uses: actions/download-artifact@v6
+        with:
+          name: formal-provider-readiness-us-${{ github.run_id }}
+          path: artifacts/formal-refresh
       - uses: ./.github/actions/setup-python-uv
       - name: Restore authoritative private ledgers
         env:
@@ -671,13 +681,18 @@ jobs:
         env:
           GENERATED_AT: ${{ needs.prepare.outputs.generated_at }}
         run: |
-          uv run python -m scripts.run_formal_refresh_transaction plan \
-            --formal-v2-root "$CURRENT_FORMAL_V2_ROOT" \
-            --us-provider-manifest artifacts/formal-refresh/provider-us/artifacts/selected_pool_price_refresh_manifest.json \
-            --cn-provider-manifest artifacts/formal-refresh/provider-cn/artifacts/selected_pool_price_refresh_manifest.json \
-            --generated-at "$GENERATED_AT" \
-            --output artifacts/formal-refresh/plan.json \
+          plan_args=(
+            --formal-v2-root "$CURRENT_FORMAL_V2_ROOT"
+            --us-provider-manifest artifacts/formal-refresh/provider-us/artifacts/selected_pool_price_refresh_manifest.json
+            --cn-provider-manifest artifacts/formal-refresh/provider-cn/artifacts/selected_pool_price_refresh_manifest.json
+            --generated-at "$GENERATED_AT"
+            --output artifacts/formal-refresh/plan.json
             --github-output "$GITHUB_OUTPUT"
+          )
+          if [ -f artifacts/formal-refresh/provider-us-readiness.json ]; then
+            plan_args+=(--us-provider-readiness artifacts/formal-refresh/provider-us-readiness.json)
+          fi
+          uv run python -m scripts.run_formal_refresh_transaction plan "${plan_args[@]}"
       - name: Upload immutable plan
         uses: actions/upload-artifact@v6
         with:

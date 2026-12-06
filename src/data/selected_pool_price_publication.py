@@ -62,7 +62,7 @@ _OPTIONAL_GAP_KEYS = {
     "attempted_providers", "market", "reason", "role", "status", "symbol",
 }
 _SOURCE_PROVENANCE_KEYS = {
-    "amount_basis", "fetched_at_utc", "first_date", "last_date",
+    "amount_basis", "amount_is_reported", "fetched_at_utc", "first_date", "last_date",
     "median_amount_over_volume_times_close", "price_basis",
     "provider", "provider_symbol", "reconciled_rows", "requested_end",
     "requested_start", "research_only", "response_bytes", "response_sha256",

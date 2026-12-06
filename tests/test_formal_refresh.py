@@ -1135,3 +1135,79 @@ def test_model_data_fetches_only_review_bound_cross_run_sources() -> None:
     assert "corporate_actions.cn_selected_equities_v3:corporate_action_coverage" in block
     assert block.count("governed-source-receipt.json") == 1
     assert "--source-receipt" in block
+
+
+def test_plan_honors_per_strategy_cutoffs_without_advancing_blocked_us_ranker(
+    private_planner_ledgers,
+) -> None:
+    """qqq_rotation advances to its verified ready cutoff while blocked us_x1_3 stays capped."""
+
+    base_cutoffs = _non_regressing_cutoffs()
+    next_us = (date.fromisoformat(base_cutoffs["us"]) + timedelta(days=1)).isoformat()
+    plan = build_task_plan(
+        formal_v2_root=FORMAL_V2,
+        cutoffs=base_cutoffs,
+        strategy_cutoffs={
+            "qqq_rotation": {
+                "status": "ready",
+                "effective_cutoff": next_us,
+                "lagging_symbols": [],
+            },
+            "us_x1_3": {
+                "status": "blocked",
+                "effective_cutoff": base_cutoffs["us"],
+                "lagging_symbols": [f"AXON@{base_cutoffs['us']}"],
+            },
+        },
+        generated_at="2026-12-06T00:00:00Z",
+    )
+
+    qqq_task = next(task for task in plan["tasks"] if task["strategy_id"] == "qqq_rotation")
+    us_task = next(task for task in plan["tasks"] if task["model_version_id"] == "us_x1_3")
+
+    assert qqq_task["planned_provider_cutoff"] == next_us
+    assert qqq_task["formal_refresh_required"] is True
+    assert us_task["planned_provider_cutoff"] == base_cutoffs["us"]
+    assert us_task["formal_refresh_required"] is False
+    assert us_task["mtm_refresh_required"] is False
+
+
+def test_plan_never_advances_us_ranker_past_blocked_null_strategy_cutoff(
+    private_planner_ledgers,
+) -> None:
+    """When us_x1_3 has effective_cutoff=None (hard failure), it stays at accepted cutoff."""
+
+    base_cutoffs = _non_regressing_cutoffs()
+    next_us = (date.fromisoformat(base_cutoffs["us"]) + timedelta(days=1)).isoformat()
+    formal_catalog = load_object(FORMAL_V2 / "catalog.json")
+    us_accepted = next(
+        str(row["evidence_cutoff"])
+        for row in formal_catalog["records"]
+        if row["model_version_id"] == "us_x1_3"
+    )
+
+    plan = build_task_plan(
+        formal_v2_root=FORMAL_V2,
+        cutoffs={**base_cutoffs, "us": next_us},
+        strategy_cutoffs={
+            "qqq_rotation": {
+                "status": "ready",
+                "effective_cutoff": next_us,
+                "lagging_symbols": [],
+            },
+            "us_x1_3": {
+                "status": "blocked",
+                "effective_cutoff": None,
+                "lagging_symbols": ["AAOI@missing"],
+            },
+        },
+        generated_at="2026-12-06T00:00:00Z",
+    )
+
+    qqq_task = next(task for task in plan["tasks"] if task["strategy_id"] == "qqq_rotation")
+    us_task = next(task for task in plan["tasks"] if task["model_version_id"] == "us_x1_3")
+
+    assert qqq_task["planned_provider_cutoff"] == next_us
+    assert qqq_task["formal_refresh_required"] is True
+    assert us_task["planned_provider_cutoff"] == us_accepted
+    assert us_task["planned_provider_cutoff"] < next_us

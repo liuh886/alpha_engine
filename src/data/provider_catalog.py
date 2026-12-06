@@ -224,6 +224,40 @@ _PROVIDER_CATALOG: dict[str, ProviderCapability] = {
             "retain attribution, keep it local and make no licence claim."
         ),
     ),
+    "stooq": ProviderCapability(
+        name="stooq",
+        source_family="stooq_public",
+        independent_group="stooq_public",
+        markets=("us",),
+        price_mode="provider_adjusted",
+        volume_unit="shares",
+        amount_unit="not_reported",
+        corporate_actions=True,
+        trade_calendar=False,
+        research_only=True,
+        usage_note=(
+            "Credential-free independent US daily EOD CSV fallback; amount/VWAP "
+            "is not reported (amount_is_reported=False) and is never fabricated "
+            "from close * volume."
+        ),
+    ),
+    "alpaca_sip": ProviderCapability(
+        name="alpaca_sip",
+        source_family="alpaca_sip",
+        independent_group="alpaca_sip",
+        markets=("us",),
+        price_mode="sip_adjusted_all_daily_bars",
+        volume_unit="shares",
+        amount_unit="derived_reported_vwap_times_reported_volume",
+        corporate_actions=True,
+        trade_calendar=False,
+        credential_env="APCA_API_KEY_ID",
+        research_only=True,
+        usage_note=(
+            "Optional credentialed US SIP daily bars fallback (requires both "
+            "APCA_API_KEY_ID and APCA_API_SECRET_KEY)."
+        ),
+    ),
     "yfinance": ProviderCapability(
         name="yfinance",
         source_family="yahoo_finance",

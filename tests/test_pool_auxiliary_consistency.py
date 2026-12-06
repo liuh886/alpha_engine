@@ -170,9 +170,11 @@ def test_strategy_vendor_overrides_reproduce_frozen_provenance():
     assert len(overrides) == len(provenance) + 7  # 7 zero-pad aliases
 
 
-def test_hardened_router_pins_blessed_vendor_first():
+def test_hardened_router_pins_blessed_vendor_first(monkeypatch):
     from scripts.data.refresh_selected_pool_prices_v2 import build_hardened_router
 
+    monkeypatch.delenv("APCA_API_KEY_ID", raising=False)
+    monkeypatch.delenv("APCA_API_SECRET_KEY", raising=False)
     router = build_hardened_router("cn")
     assert router.providers_for_request("cn", "301291")[0] == "akshare_sina"
     assert router.providers_for_request("cn", "000300")[0] == "akshare"
@@ -186,6 +188,6 @@ def test_hardened_router_pins_blessed_vendor_first():
     assert sorted(router.providers_for_request("cn", "002156")) == sorted(market_chain)
     # Unregistered requests keep the market chain; this is not a pool substitute.
     assert router.providers_for_request("cn", "999999") == market_chain
-    # US has no strategy provenance: untouched.
+    # US uses yfinance primary with independent Stooq fallback (VIX/SPX stay pinned).
     us_router = build_hardened_router("us")
-    assert us_router.providers_for_request("us", "AAPL") == ["yfinance"]
+    assert us_router.providers_for_request("us", "AAPL") == ["yfinance", "stooq"]
