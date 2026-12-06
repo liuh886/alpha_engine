@@ -116,6 +116,17 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Comma-separated required field list.",
     )
     slice_cmd.add_argument(
+        "--lifecycle-mask-mode",
+        default="strict",
+        choices=["strict", "governed_panel"],
+        help="Lifecycle masking mode: strict (all-or-nothing) or governed_panel (explicit is_eligible mask + ledger).",
+    )
+    slice_cmd.add_argument(
+        "--corporate-action-store",
+        default=None,
+        help="Optional explicit JSON/JSONL corporate-action store path for PIT announcement checks.",
+    )
+    slice_cmd.add_argument(
         "--output",
         type=Path,
         default=None,
@@ -518,6 +529,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "as_of_cutoff": args.cutoff,
                     "price_mode": args.price_mode,
                     "required_fields": args.fields,
+                    "lifecycle_mask_mode": args.lifecycle_mask_mode,
+                    "corporate_action_store_path": args.corporate_action_store,
                 }
             )
             res = get_research_data_slice(req, root=root)
