@@ -22,6 +22,7 @@ from src.artifacts.formal_provider_cache import build_provider_cache_contract
 from src.artifacts.formal_bundle_reader import FormalBundleReader
 from src.artifacts.formal_refresh import (
     FormalRefreshError,
+    load_contract_formal_lifecycle,
     load_object,
     market_provider_cutoff,
     write_object,
@@ -309,6 +310,97 @@ def test_future_cutoff_still_marks_non_rankers_stale(private_planner_ledgers) ->
         "qqqi_qqq_tqqq_v4_3",
         "byd_v1_3_recovery_event_low_vol_confirmation_v1",
     }.issubset(set(plan["stale_model_ids"]))
+    assert "cn_27_v1_3" not in plan["stale_model_ids"]
+    assert plan["contract_frozen_strategy_ids"] == ["cn_27"]
+    assert plan["contract_frozen_model_ids"] == ["cn_27_v1_3"]
+    assert "cn_27" in plan["planned_noop_strategy_ids"]
+    assert all(task["strategy_id"] != "cn_27" for task in plan["execution_task_matrix"])
+    cn_27_task = next(task for task in plan["tasks"] if task["strategy_id"] == "cn_27")
+    formal_catalog = load_object(FORMAL_V2 / "catalog.json")
+    cn_27_accepted = next(
+        row["evidence_cutoff"]
+        for row in formal_catalog["records"]
+        if row["model_version_id"] == "cn_27_v1_3"
+    )
+    assert cn_27_task["contract_frozen"] is True
+    assert cn_27_task["formal_lifecycle_status"] == "contract_frozen_prospective_pending"
+    assert cn_27_task["contract_frozen_through"] == "2026-09-04"
+    assert cn_27_task["formal_refresh_required"] is False
+    assert cn_27_task["mtm_refresh_required"] is False
+    assert cn_27_task["planned_provider_cutoff"] == cn_27_accepted
+
+
+def test_load_contract_formal_lifecycle_reads_frozen_and_active_contracts(
+    tmp_path: Path,
+) -> None:
+    frozen = load_contract_formal_lifecycle("configs/models/cn_27_v1_3.yaml")
+    assert frozen.contract_frozen is True
+    assert frozen.lifecycle_status == "contract_frozen_prospective_pending"
+    assert frozen.contract_frozen_through == "2026-09-04"
+    assert frozen.current_operations == "dormant"
+
+    active = load_contract_formal_lifecycle("configs/models/us_x1_3.yaml")
+    assert active.contract_frozen is False
+    assert active.lifecycle_status == "active"
+    assert active.contract_frozen_through is None
+
+    bad = tmp_path / "broken.yaml"
+    bad.write_text(
+        "model_id: broken\nformal_lifecycle:\n  lifecycle_status: contract_frozen\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(FormalRefreshError, match="contract_frozen_through"):
+        load_contract_formal_lifecycle(bad)
+
+
+@pytest.mark.parametrize("damage", ["corrupted_section", "missing_manifest"])
+def test_plan_fails_closed_when_contract_frozen_bundle_is_corrupted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    private_planner_ledgers,
+    damage: str,
+) -> None:
+    import shutil
+
+    repo = tmp_path / "repo"
+    shutil.copytree(FORMAL_V2, repo / "data/research/formal_model_runs")
+    shutil.copytree(Path("configs"), repo / "configs")
+    catalog = load_object(repo / "data/research/formal_model_runs/catalog.json")
+    cn_27_record = next(
+        row for row in catalog["records"] if row["model_version_id"] == "cn_27_v1_3"
+    )
+    manifest_path = repo / "data/research/formal_model_runs" / cn_27_record["manifest_path"]
+    if damage == "missing_manifest":
+        manifest_path.unlink()
+        expected = "formal manifest digest mismatch: cn_27_v1_3"
+    else:
+        (manifest_path.parent / "performance.json").write_text(
+            '{"corrupted": true}\n', encoding="utf-8"
+        )
+        expected = "formal section digest mismatch: performance"
+
+    monkeypatch.chdir(repo)
+    with pytest.raises(FormalRefreshError, match=expected):
+        build_task_plan(
+            formal_v2_root=repo / "data/research/formal_model_runs",
+            cutoffs={"us": "2026-12-04", "cn": "2026-12-04"},
+            generated_at="2026-12-05T00:00:00Z",
+        )
+
+
+def test_cn27_current_target_workflow_is_manual_and_pr_scoped_only() -> None:
+    import yaml
+
+    workflow = yaml.safe_load(
+        Path(".github/workflows/cn27-current-target.yml").read_text(encoding="utf-8")
+    )
+    triggers = workflow.get("on", workflow.get(True))
+    assert isinstance(triggers, dict)
+    assert "workflow_dispatch" in triggers
+    assert "workflow_run" not in triggers
+    assert "push" not in triggers
+    assert "schedule" not in triggers
+    assert triggers.get("pull_request", {}).get("paths")
 
 
 def test_finalize_writes_v2_freshness_and_receipt(tmp_path: Path) -> None:
@@ -324,6 +416,7 @@ def test_finalize_writes_v2_freshness_and_receipt(tmp_path: Path) -> None:
             "expected_strategy_ids": [
                 row.strategy_id for row in load_active_strategy_catalog().strategies
             ],
+            "contract_frozen_strategy_ids": ["cn_27"],
             "preview_catalog_sha256": "a" * 64,
             "retained_strategy_ids": [],
             "research_only": True,
@@ -343,6 +436,7 @@ def test_finalize_writes_v2_freshness_and_receipt(tmp_path: Path) -> None:
     freshness = load_object(freshness_path)
     assert receipt["schema_version"] == "formal_refresh_receipt_v2"
     assert receipt["status"] == "candidate_ready_for_review"
+    assert receipt["contract_frozen_strategy_ids"] == ["cn_27"]
     assert freshness["markets"] == {"cn": "2026-08-12", "us": "2026-08-10"}
     assert freshness["cutoff_policy"] == "governed_benchmark_market_session"
     assert freshness["required_models"] == list(

@@ -242,8 +242,16 @@ def test_refresh_truncated_extension_rebuilds_exact_prefix(tmp_path: Path) -> No
                 )
 
 
-def test_execute_strategy_resolves_cn_27_adapter(tmp_path: Path) -> None:
-    from scripts.run_formal_strategy_refresh import PLAN_SCHEMA, execute_strategy
+def test_execute_strategy_skips_contract_frozen_cn_27_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import scripts.run_formal_strategy_refresh as refresh_runner
+    from scripts.run_formal_strategy_refresh import PLAN_SCHEMA, _task, execute_strategy
+
+    def fail_if_adapter_invoked(**_kwargs):
+        raise AssertionError("contract-frozen CN_27 must never invoke its refresh adapter")
+
+    monkeypatch.setattr(refresh_runner, "_run_cn_27", fail_if_adapter_invoked)
 
     task = {
         "strategy_id": "cn_27",
@@ -256,13 +264,12 @@ def test_execute_strategy_resolves_cn_27_adapter(tmp_path: Path) -> None:
         "formal_refresh_adapter_id": "cn_27_v1_3_formal_refresh_v1",
         "formal_refresh_block_reason": None,
         "planned_provider_cutoff": FULL_CUTOFF,
-        "formal_refresh_required": False,
+        "formal_refresh_required": True,
         "mtm_refresh_required": False,
     }
     plan = {"schema_version": PLAN_SCHEMA, "tasks": [task]}
     plan_path = tmp_path / "plan.json"
     plan_path.write_text(json.dumps(plan), encoding="utf-8")
-    from scripts.run_formal_strategy_refresh import _task
 
     resolved = _task(plan_path, "cn_27")
     assert resolved["formal_refresh_adapter_id"] == "cn_27_v1_3_formal_refresh_v1"
@@ -275,16 +282,28 @@ def test_execute_strategy_resolves_cn_27_adapter(tmp_path: Path) -> None:
         result_root=tmp_path / "result",
         generated_at="2026-09-08T00:00:00Z",
     )
-    assert receipt["execution_status"] == "current_no_change"
+    assert receipt["execution_status"] == "contract_frozen_retained"
+    assert receipt["contract_frozen"] is True
+    assert receipt["formal_lifecycle_status"] == "contract_frozen_prospective_pending"
+    assert receipt["contract_frozen_through"] == FULL_CUTOFF
+    assert receipt["replay_verdict"] == "skipped_contract_frozen"
 
 
-def test_execute_strategy_cn_27_missing_provider_fails_closed(
+def test_execute_strategy_cn_27_missing_provider_fails_closed_when_not_frozen(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import subprocess
 
     import scripts.run_formal_strategy_refresh as refresh_runner
+    from src.artifacts.formal_refresh import ContractFormalLifecycle
 
+    monkeypatch.setattr(
+        refresh_runner,
+        "_task_contract_lifecycle",
+        lambda _root, _task: ContractFormalLifecycle(
+            lifecycle_status="active", contract_frozen=False
+        ),
+    )
     monkeypatch.setattr(
         refresh_runner,
         "replay_cn_27_v1_3",
@@ -304,10 +323,8 @@ def test_execute_strategy_cn_27_missing_provider_fails_closed(
         "formal_refresh_required": True,
         "mtm_refresh_required": False,
     }
-    # The missing provider surfaces as a subprocess failure, which main()
-    # converts to an execution_failed receipt. Here we assert dispatch
-    # resolved the adapter (no unknown-adapter block) and the failure is
-    # the absent provider, not a wiring error.
+    # When a strategy is NOT contract-frozen, a missing provider surfaces as a
+    # subprocess failure, which main() converts to an execution_failed receipt.
     with pytest.raises(subprocess.CalledProcessError):
         refresh_runner.execute_strategy(
             root=ROOT,
