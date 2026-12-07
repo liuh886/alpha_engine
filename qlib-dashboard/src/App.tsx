@@ -6,6 +6,7 @@ import { MobileNavigation } from './components/MobileNavigation';
 import { MobileTabBar } from './components/MobileTabBar';
 import { ResearchContextBar } from './components/ResearchContextBar';
 import { Sidebar } from './components/Sidebar';
+import { SymbolQuickJump } from './components/SymbolQuickJump';
 import { Button } from './components/ui/button';
 import { Skeleton } from './components/ui/skeleton';
 import { AccessControlProvider } from './hooks/useAccessControl';
@@ -41,6 +42,7 @@ function Layout(props: ReturnType<typeof useAppBootstrap>) {
       <header className="research-topbar">
         <div className="min-w-0"><p className="research-topbar-eyebrow">Alpha Engine / Research only</p><p className="research-app-title truncate">{title}</p></div>
         <div className="research-topbar-actions">
+          <SymbolQuickJump />
           <MobileNavigation />
           <div className="alpha-account-slot" data-account-slot aria-label="AlphaEngine account" />
           <Button variant="ghost" size="icon"
