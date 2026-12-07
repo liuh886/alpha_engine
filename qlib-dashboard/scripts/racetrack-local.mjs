@@ -5,20 +5,27 @@ import { createHash } from 'node:crypto';
 import { resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const MAX_BYTES = 8 * 1024 * 1024;
+export const MAX_BYTES = 8 * 1024 * 1024;
 const hashPattern = /^[a-f0-9]{64}$/;
 const pools = { us: 'us_selected_equities_v2', cn: 'cn_selected_equities_v3' };
-const loopback = address => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address);
+export const isLoopbackAddress = address => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address);
+const loopback = isLoopbackAddress;
 
-async function containedRead(root, path, limit = MAX_BYTES) {
+export async function containedRead(root, path, limit = MAX_BYTES) {
   const base = await realpath(root);
   const target = await realpath(resolve(base, path));
   const rel = relative(base, target);
-  if (isAbsolute(rel) || rel.startsWith('..') || (await stat(target)).size > limit) throw new Error('Invalid projection path or size');
+  if (isAbsolute(rel) || rel.startsWith('..')) {
+    const error = new Error('Invalid projection path');
+    error.code = 'EESCAPE';
+    throw error;
+  }
+  const info = await stat(target);
+  if (!info.isFile() || info.size > limit) throw new Error('Invalid projection path or size');
   return readFile(target);
 }
 
-function manifestFrom(bytes, market, version) {
+export function manifestFrom(bytes, market, version) {
   const manifest = JSON.parse(bytes.toString('utf8'));
   const supported = manifest.schema_version === '1.0' && manifest.pipeline_version === '1.1.0'
     || manifest.schema_version === '2.0' && manifest.pipeline_version === '2.0.0';
@@ -45,6 +52,18 @@ function manifestFrom(bytes, market, version) {
     }
   }
   return manifest;
+}
+
+export async function verifyLocalEvidence(marketRoot, manifest) {
+  const verified = new Map();
+  for (const [runnerId, ref] of Object.entries(manifest.local_evidence ?? {})) {
+    const raw = await containedRead(marketRoot, ref.path);
+    if (raw.byteLength !== ref.size_bytes || createHash('sha256').update(raw).digest('hex') !== ref.sha256) {
+      throw new Error('Retained Q evidence hash/size mismatch');
+    }
+    verified.set(runnerId, { ref, raw });
+  }
+  return verified;
 }
 
 export function createRacetrackHandler(projectionRoot) {
@@ -79,12 +98,7 @@ export function createRacetrackHandler(projectionRoot) {
       const bytes = await containedRead(root, manifestPath, 512 * 1024);
       const manifest = manifestFrom(bytes, market, version);
       // Verify retained private Q evidence without exposing an evidence route.
-      for (const ref of Object.values(manifest.local_evidence ?? {})) {
-        const raw = await containedRead(root, ref.path);
-        if (raw.byteLength !== ref.size_bytes || createHash('sha256').update(raw).digest('hex') !== ref.sha256) {
-          throw new Error('Retained Q evidence hash/size mismatch');
-        }
-      }
+      await verifyLocalEvidence(root, manifest);
       if (!version) return reply(200, bytes);
       const artifact = Object.values(manifest.artifacts).find(item => item.path === path);
       if (!artifact) throw new Error('Resource is not declared in the immutable manifest');
