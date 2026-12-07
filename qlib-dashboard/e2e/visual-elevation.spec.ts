@@ -82,7 +82,7 @@ test('the full ranking exposes metric sorts, row details and value-basis disclos
 test('the NAV chart announces the hovered date and draws a horizontal crosshair', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', 'Touch projects do not have a stable hover pointer.');
   await page.goto('/#/strategies/qqqi_qqq_tqqq_v4_3');
-  const chart = page.locator('.recharts-wrapper').first();
+  const chart = page.getByTestId('nav-chart').first();
   await expect(chart).toBeVisible();
   const box = await chart.boundingBox();
   expect(box).toBeTruthy();

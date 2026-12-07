@@ -88,6 +88,11 @@ vi.mock('@/components/charts/CompareControl', () => ({
   },
 }));
 
+vi.mock('lightweight-charts', async () => {
+  const { createLightweightChartsHarness } = await import('@/test/lightweight-charts-harness');
+  return createLightweightChartsHarness().moduleExports;
+});
+
 vi.mock('@/components/charts/NavChart', () => ({
   NavChart: (props: {
     series: unknown[];
@@ -559,5 +564,28 @@ describe('StrategyChartHero', () => {
 
     expect(screen.queryByTestId('strategy-vix-pane')).not.toBeInTheDocument();
     expect(mocks.loadSecurityEvidence).not.toHaveBeenCalledWith('us', 'VIX');
+  });
+
+  it('supports controlled period synchronization with sibling performance views', async () => {
+    const onPeriodChange = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter>
+        <StrategyChartHero run={run} runs={[run]} selectedPeriod="3m" onPeriodChange={onPeriodChange} />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId('strategy-nav-chart');
+
+    expect(screen.getByRole('button', { name: '3M' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('nav-chart-stub')).toHaveAttribute('data-period', '3M');
+
+    fireEvent.click(screen.getByRole('button', { name: '1M' }));
+    expect(onPeriodChange).toHaveBeenCalledWith('1m');
+
+    rerender(
+      <MemoryRouter>
+        <StrategyChartHero run={run} runs={[run]} selectedPeriod="6m" onPeriodChange={onPeriodChange} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('nav-chart-stub')).toHaveAttribute('data-period', '6M');
   });
 });

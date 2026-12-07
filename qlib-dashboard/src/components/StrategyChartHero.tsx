@@ -6,6 +6,8 @@ import { CompareLegend, type CompareLegendItem } from '@/components/charts/Compa
 import { MarkerDetailPanel } from '@/components/charts/MarkerDetailPanel';
 import { NavChart, type NavChartSeries } from '@/components/charts/NavChart';
 import { VixContextPane, type VixPaneState } from '@/components/charts/VixContextPane';
+import { createChartSyncGroup } from '@/lib/lightweight-chart-sync';
+import type { PerformancePeriod } from '@/lib/performancePeriods';
 import { useBaselinePreference } from '@/hooks/useBaselinePreference';
 import {
   BASELINE_EXACT_DATE_DISCLOSURE,
@@ -147,13 +149,24 @@ function HeroTile({ label, testId, value, valueClassName, children }: HeroTilePr
 export function StrategyChartHero({
   run,
   runs = [],
+  selectedPeriod,
+  onPeriodChange,
 }: {
   run: GovernedRunSummary;
   /** The accepted formal catalog; used only to offer same-market model overlays. */
   runs?: GovernedRunSummary[];
+  /** Optional controlled period synced with the formal evidence review below. */
+  selectedPeriod?: PerformancePeriod;
+  onPeriodChange?: (period: PerformancePeriod) => void;
 }) {
   const market: BaselineMarket | null = run.market === 'us' || run.market === 'cn' ? run.market : null;
-  const [period, setPeriod] = useState(DEFAULT_CHART_HORIZON);
+  const [internalPeriod, setInternalPeriod] = useState(DEFAULT_CHART_HORIZON);
+  const period = selectedPeriod ?? internalPeriod;
+  const setPeriod = (next: PerformancePeriod) => {
+    setInternalPeriod(next);
+    onPeriodChange?.(next);
+  };
+  const chartSyncGroup = useMemo(() => createChartSyncGroup('time'), []);
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [navLoaded, setNavLoaded] = useState(false);
   const [navError, setNavError] = useState<string | null>(null);
@@ -864,6 +877,7 @@ export function StrategyChartHero({
               summaryLabel={summaryLabel}
               seriesLegend={!multiModel}
               markerScope={multiModel ? `base model (${run.title})` : undefined}
+              syncGroup={chartSyncGroup}
             />
 
             {handset && (
@@ -889,6 +903,7 @@ export function StrategyChartHero({
                 state={vixState}
                 start={effectiveWindowStart}
                 end={effectiveWindowEnd}
+                syncGroup={chartSyncGroup}
               />
             )}
 

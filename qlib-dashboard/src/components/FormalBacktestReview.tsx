@@ -489,12 +489,26 @@ function EvidencePanel({ evidence }: { evidence: FormalRunEvidence }) {
   );
 }
 
-export function FormalBacktestReview({ run }: { run: GovernedRunSummary }) {
-  const [selectedPeriod, setSelectedPeriod] = useState<PerformancePeriod>('all');
+export function FormalBacktestReview({
+  run,
+  selectedPeriod: controlledPeriod,
+  onPeriodChange,
+}: {
+  run: GovernedRunSummary;
+  selectedPeriod?: PerformancePeriod;
+  onPeriodChange?: (period: PerformancePeriod) => void;
+}) {
+  const [internalPeriod, setInternalPeriod] = useState<PerformancePeriod>('all');
+  const selectedPeriod = controlledPeriod ?? internalPeriod;
+  const handlePeriodChange = (next: PerformancePeriod) => {
+    setInternalPeriod(next);
+    onPeriodChange?.(next);
+  };
   const [state, setState] = useState<{ loading: boolean; value: FormalRunEvidence | null; error: string | null }>({ loading: true, value: null, error: null });
 
   useEffect(() => {
     let active = true;
+    setInternalPeriod('all');
     setState({ loading: true, value: null, error: null });
     void loadFormalRunEvidence(run).then(
       (value) => { if (active) setState({ loading: false, value, error: null }); },
@@ -523,7 +537,7 @@ export function FormalBacktestReview({ run }: { run: GovernedRunSummary }) {
           <TabsTrigger value="evidence" className="shrink-0 gap-1.5"><FileSearch className="h-3.5 w-3.5" />Evidence boundary</TabsTrigger>
         </TabsList>
         <TabsContent value="performance">
-          <PerformancePanel evidence={evidence} selectedPeriod={selectedPeriod} onPeriodChange={setSelectedPeriod} />
+          <PerformancePanel evidence={evidence} selectedPeriod={selectedPeriod} onPeriodChange={handlePeriodChange} />
         </TabsContent>
         <TabsContent value="risk">
           <RiskPanel evidence={evidence} selectedPeriod={selectedPeriod} />

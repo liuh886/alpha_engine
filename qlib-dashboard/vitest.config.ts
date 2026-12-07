@@ -15,7 +15,7 @@ export default defineConfig({
     setupFiles: [fileURLToPath(new URL('./src/test/setup.ts', import.meta.url)).replace(/\\/g, '/')],
     css: true,
     exclude: ['e2e/**', 'node_modules/**'],
-    // Recharts renders under jsdom are CPU-heavy; 5s is too tight on loaded
+    // Complex DOM and Radix UI renders under jsdom can exceed 5s on loaded
     // developer machines even though the assertions themselves are instant.
     testTimeout: 20000,
     maxWorkers: 4,

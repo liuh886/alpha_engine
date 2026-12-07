@@ -1,9 +1,31 @@
-import { useMemo, useState } from 'react';
-import { Area, Bar, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, Line, ComposedChart, ReferenceLine } from 'recharts';
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AreaSeries,
+  HistogramSeries,
+  LineSeries,
+  LineStyle,
+  LineType,
+  createChart,
+  type IChartApi,
+  type IPriceLine,
+  type ISeriesApi,
+  type LogicalRange,
+  type MouseEventParams,
+  type Time,
+} from 'lightweight-charts';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ChartBenchmarkControl } from '@/components/ChartBenchmarkControl';
-import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { chartTheme, isDarkTheme, resolveCssTokenColor } from '@/lib/chart-theme';
+import {
+  applyBaseChartTheme,
+  clampTooltipPosition,
+  createBaseChartOptions,
+  createChartSyncGroup,
+  lightweightTimeToDate,
+  observeDocumentTheme,
+  type ChartSyncGroup,
+} from '@/lib/lightweight-chart-sync';
 import {
   declaredBenchmarkDescriptor,
   discoverBenchmarkOptions,
@@ -12,15 +34,30 @@ import {
   type NormalizedSeries,
 } from '@/lib/performanceBenchmarks';
 import { buildPerformanceComparisonOptions } from '@/lib/performanceComparisons';
+import {
+  initialAccount,
+  isPerformanceDate,
+  periodStartIndex,
+  type PerformancePeriod,
+} from '@/lib/performancePeriods';
 import type { ReportRow } from '@/lib/types';
 
-import { initialAccount, periodStartIndex, type PerformancePeriod } from '@/lib/performancePeriods';
-
 type RangeKey = PerformancePeriod;
-type ChartRow = {
-  date: string; strategy: number; excess: number; pos_ratio: number; turnover: number;
-  provisional_mtm: boolean; primary_benchmark_key: string | null;
+
+export type PerformanceChartRow = {
+  date: string;
+  strategy: number;
+  excess: number;
+  pos_ratio: number;
+  turnover: number;
+  provisional_mtm: boolean;
+  primary_benchmark_key: string | null;
   [key: string]: string | number | boolean | null;
+};
+
+type DrawdownRow = {
+  date: string;
+  drawdown: number | null;
 };
 
 const RANGE_OPTIONS: Array<{ key: RangeKey; label: string }> = [
@@ -32,14 +69,805 @@ const RANGE_OPTIONS: Array<{ key: RangeKey; label: string }> = [
   { key: 'all', label: 'All' },
 ];
 
-const COMPARISON_STROKES = ['hsl(var(--chart-2))', 'hsl(var(--chart-4))', 'hsl(var(--chart-3))', 'hsl(var(--chart-5))', 'hsl(var(--chart-1))'];
+const COMPARISON_TOKENS = ['chart-2', 'chart-4', 'chart-3', 'chart-5', 'chart-1'] as const;
 
 function periodReturn(startValue: unknown, endValue: unknown) {
   const start = Number(startValue);
   const end = Number(endValue);
-  if (startValue === null || startValue === undefined || endValue === null || endValue === undefined
-    || !Number.isFinite(start) || !Number.isFinite(end) || start <= -1) return null;
+  if (
+    startValue === null || startValue === undefined || endValue === null || endValue === undefined
+    || !Number.isFinite(start) || !Number.isFinite(end) || start <= -1
+  ) return null;
   return ((1 + end) / (1 + start)) - 1;
+}
+
+/** Convert rows into strictly ascending valid-date Lightweight Charts points. */
+function toTimePoints<T extends { date: string }>(
+  rows: readonly T[],
+  valueOf: (row: T) => number | null | undefined,
+): Array<{ time: Time; value: number }> {
+  const byDate = new Map<string, number>();
+  for (const row of rows) {
+    if (!isPerformanceDate(row.date)) continue;
+    const value = valueOf(row);
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      byDate.set(row.date, value);
+    }
+  }
+  return [...byDate.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([date, value]) => ({ time: date as Time, value }));
+}
+
+function formatAxisPercent(digits: number) {
+  return (value: number) => `${(value * 100).toFixed(digits)}%`;
+}
+
+interface TooltipItem {
+  key: string;
+  name: string;
+  value: number | null;
+  color: string;
+}
+
+function PerformanceTooltipCard({ date, items }: { date: string; items: TooltipItem[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="min-w-[155px] rounded-md border bg-popover/95 p-2.5 text-[10px] text-popover-foreground shadow-card">
+      <p className="mb-1.5 border-b pb-1 font-semibold tabular-nums">{date}</p>
+      {items.map(item => (
+        <div key={item.key} className="flex justify-between gap-4 py-0.5">
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            <span aria-hidden="true" className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: item.color }} />
+            {item.name}
+          </span>
+          <span className="font-mono tabular-nums" style={{ color: item.color }}>
+            {item.value !== null && Number.isFinite(item.value) ? `${(item.value * 100).toFixed(2)}%` : '—'}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface ComparisonDescriptor {
+  key: string;
+  label: string;
+  isPrimary: boolean;
+  tokenName: string;
+}
+
+function EquityLightweightPane({
+  rows,
+  comparisons,
+  hiddenSeries,
+  syncGroup,
+}: {
+  rows: PerformanceChartRow[];
+  comparisons: ComparisonDescriptor[];
+  hiddenSeries: Record<string, boolean>;
+  syncGroup: ChartSyncGroup;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const strategySeriesRef = useRef<ISeriesApi<'Area'> | null>(null);
+  const zeroLineRef = useRef<IPriceLine | null>(null);
+  const comparisonSeriesRef = useRef<Map<string, ISeriesApi<'Line'>>>(new Map());
+  const [canvasSupported, setCanvasSupported] = useState(true);
+  const [themeTick, setThemeTick] = useState(0);
+  const [hoverState, setHoverState] = useState<{ date: string; x: number; y: number } | null>(null);
+
+  const rowByDate = useMemo(() => new Map(rows.filter(r => isPerformanceDate(r.date)).map(r => [r.date, r])), [rows]);
+  const rowByDateRef = useRef(rowByDate);
+  rowByDateRef.current = rowByDate;
+  const syncGroupRef = useRef(syncGroup);
+  syncGroupRef.current = syncGroup;
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const dark = isDarkTheme();
+    const theme = chartTheme(dark);
+
+    let chart: IChartApi;
+    try {
+      chart = createChart(container, createBaseChartOptions(theme, {
+        localization: { priceFormatter: formatAxisPercent(0) },
+      }));
+    } catch {
+      setCanvasSupported(false);
+      return;
+    }
+    setCanvasSupported(true);
+    chartRef.current = chart;
+
+    const strategySeries = chart.addSeries(AreaSeries, {
+      lineColor: resolveCssTokenColor('primary', dark),
+      topColor: resolveCssTokenColor('primary', dark, 0.16),
+      bottomColor: resolveCssTokenColor('primary', dark, 0),
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      priceFormat: { type: 'custom', formatter: formatAxisPercent(0), minMove: 0.0001 },
+    });
+    const zeroLine = strategySeries.createPriceLine({
+      price: 0,
+      color: theme.grid,
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: false,
+      title: '',
+    });
+    strategySeriesRef.current = strategySeries;
+    zeroLineRef.current = zeroLine;
+
+    const handleCrosshair = (param: MouseEventParams) => {
+      if (!param.point) {
+        setHoverState(null);
+        syncGroupRef.current.notifyCrosshair('equity', null);
+        return;
+      }
+      const date = lightweightTimeToDate(param.time);
+      if (!date || !rowByDateRef.current.has(date)) {
+        setHoverState(null);
+        syncGroupRef.current.notifyCrosshair('equity', null);
+        return;
+      }
+      setHoverState({ date, x: param.point.x, y: param.point.y });
+      syncGroupRef.current.notifyCrosshair('equity', date);
+    };
+
+    const handleLogicalRange = (range: LogicalRange | null) => {
+      syncGroupRef.current.notifyLogicalRange('equity', range);
+    };
+
+    chart.subscribeCrosshairMove(handleCrosshair);
+    chart.timeScale().subscribeVisibleLogicalRangeChange(handleLogicalRange);
+
+    const stopTheme = observeDocumentTheme((_nextDark, nextTheme) => {
+      applyBaseChartTheme(chart, nextTheme);
+      setThemeTick(tick => tick + 1);
+    });
+
+    const liveComparisons = comparisonSeriesRef.current;
+    return () => {
+      stopTheme();
+      chart.unsubscribeCrosshairMove(handleCrosshair);
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleLogicalRange);
+      chart.remove();
+      chartRef.current = null;
+      strategySeriesRef.current = null;
+      zeroLineRef.current = null;
+      liveComparisons.clear();
+      setHoverState(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    return syncGroup.register('equity', {
+      chart,
+      getPrimarySeries: () => strategySeriesRef.current,
+      resolveHoverPoint: (date: string) => {
+        const row = rowByDateRef.current.get(date);
+        return row && Number.isFinite(row.strategy) ? { time: date, price: row.strategy } : null;
+      },
+      onSyncHover: (date: string | null) => {
+        if (!date || !rowByDateRef.current.has(date)) {
+          setHoverState(null);
+          return;
+        }
+        const row = rowByDateRef.current.get(date)!;
+        const x = chart.timeScale().timeToCoordinate(date as Time);
+        const y = Number.isFinite(row.strategy) ? strategySeriesRef.current?.priceToCoordinate(row.strategy) ?? 20 : 20;
+        setHoverState({
+          date,
+          x: typeof x === 'number' && Number.isFinite(x) ? x : 24,
+          y: typeof y === 'number' && Number.isFinite(y) ? y : 24,
+        });
+      },
+    });
+  }, [syncGroup]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const strategySeries = strategySeriesRef.current;
+    if (!chart || !strategySeries) return;
+
+    const dark = isDarkTheme();
+    const theme = chartTheme(dark);
+
+    strategySeries.applyOptions({
+      lineColor: resolveCssTokenColor('primary', dark),
+      topColor: resolveCssTokenColor('primary', dark, 0.16),
+      bottomColor: resolveCssTokenColor('primary', dark, 0),
+      visible: !hiddenSeries.strategy,
+    });
+    zeroLineRef.current?.applyOptions({ color: theme.grid });
+    strategySeries.setData(toTimePoints(rows, row => row.strategy));
+
+    const live = comparisonSeriesRef.current;
+    const wanted = new Set(comparisons.map(option => option.key));
+    for (const [key, handle] of [...live.entries()]) {
+      if (!wanted.has(key)) {
+        chart.removeSeries(handle);
+        live.delete(key);
+      }
+    }
+
+    for (const option of comparisons) {
+      const color = resolveCssTokenColor(option.tokenName, dark);
+      const lineOptions = {
+        color,
+        lineWidth: (option.isPrimary ? 2 : 1) as 1 | 2 | 3 | 4,
+        lineStyle: option.isPrimary ? LineStyle.Dashed : LineStyle.Solid,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        visible: !hiddenSeries[option.key],
+        priceFormat: { type: 'custom' as const, formatter: formatAxisPercent(0), minMove: 0.0001 },
+      };
+      let handle = live.get(option.key);
+      if (!handle) {
+        handle = chart.addSeries(LineSeries, lineOptions);
+        live.set(option.key, handle);
+      } else {
+        handle.applyOptions(lineOptions);
+      }
+      handle.setData(toTimePoints(rows, row => {
+        const value = row[option.key];
+        return typeof value === 'number' ? value : null;
+      }));
+    }
+  }, [comparisons, hiddenSeries, rows, themeTick]);
+
+  const equityFirstDate = rows[0]?.date ?? '';
+  const equityLastDate = rows[rows.length - 1]?.date ?? '';
+  useEffect(() => {
+    if (rows.length < 2) return;
+    try {
+      chartRef.current?.timeScale().fitContent();
+    } catch {
+      // Ignore fitContent on degenerate data.
+    }
+  }, [rows.length, equityFirstDate, equityLastDate]);
+
+  const hoverItems = useMemo<TooltipItem[]>(() => {
+    if (!hoverState) return [];
+    const row = rowByDate.get(hoverState.date);
+    if (!row) return [];
+    const items: TooltipItem[] = [];
+    if (!hiddenSeries.strategy) {
+      items.push({
+        key: 'strategy',
+        name: 'Alpha Engine',
+        value: Number.isFinite(row.strategy) ? row.strategy : null,
+        color: 'hsl(var(--primary))',
+      });
+    }
+    for (const option of comparisons) {
+      if (hiddenSeries[option.key]) continue;
+      const raw = row[option.key];
+      items.push({
+        key: option.key,
+        name: option.label,
+        value: typeof raw === 'number' && Number.isFinite(raw) ? raw : null,
+        color: `hsl(var(--${option.tokenName}))`,
+      });
+    }
+    return items;
+  }, [comparisons, hiddenSeries, hoverState, rowByDate]);
+
+  const tooltipPos = useMemo(() => {
+    if (!hoverState) return null;
+    const width = containerRef.current?.clientWidth || 640;
+    const height = containerRef.current?.clientHeight || 320;
+    return clampTooltipPosition(hoverState.x, hoverState.y, width, height, 200, 120);
+  }, [hoverState]);
+
+  return (
+    <div
+      data-testid="equity-curve-canvas"
+      className="relative h-full w-full"
+      onMouseLeave={() => {
+        setHoverState(null);
+        syncGroup.notifyCrosshair('equity', null);
+      }}
+    >
+      <div ref={containerRef} className="h-full w-full" />
+      {!canvasSupported && (
+        <div className="absolute inset-0 flex items-center justify-center rounded-md border bg-card/90 p-4 text-center text-xs text-muted-foreground">
+          Canvas 2D rendering is not available in this environment. Period summary metrics remain readable above.
+        </div>
+      )}
+      {hoverState && tooltipPos && hoverItems.length > 0 && (
+        <div className="pointer-events-none absolute z-20" style={{ left: tooltipPos.left, top: tooltipPos.top }}>
+          <PerformanceTooltipCard date={hoverState.date} items={hoverItems} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DrawdownLightweightPane({
+  rows,
+  syncGroup,
+}: {
+  rows: DrawdownRow[];
+  syncGroup: ChartSyncGroup;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const areaSeriesRef = useRef<ISeriesApi<'Area'> | null>(null);
+  const zeroLineRef = useRef<IPriceLine | null>(null);
+  const [canvasSupported, setCanvasSupported] = useState(true);
+  const [themeTick, setThemeTick] = useState(0);
+  const [hoverState, setHoverState] = useState<{ date: string; x: number; y: number } | null>(null);
+
+  const rowByDate = useMemo(() => new Map(rows.filter(r => isPerformanceDate(r.date)).map(r => [r.date, r])), [rows]);
+  const rowByDateRef = useRef(rowByDate);
+  rowByDateRef.current = rowByDate;
+  const syncGroupRef = useRef(syncGroup);
+  syncGroupRef.current = syncGroup;
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const dark = isDarkTheme();
+    const theme = chartTheme(dark);
+
+    let chart: IChartApi;
+    try {
+      chart = createChart(container, createBaseChartOptions(theme, {
+        localization: { priceFormatter: formatAxisPercent(0) },
+      }));
+    } catch {
+      setCanvasSupported(false);
+      return;
+    }
+    setCanvasSupported(true);
+    chartRef.current = chart;
+
+    const areaSeries = chart.addSeries(AreaSeries, {
+      lineColor: resolveCssTokenColor('negative', dark),
+      topColor: resolveCssTokenColor('negative', dark, 0.2),
+      bottomColor: resolveCssTokenColor('negative', dark, 0.02),
+      invertFilledArea: true,
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      priceFormat: { type: 'custom', formatter: formatAxisPercent(0), minMove: 0.0001 },
+    });
+    const zeroLine = areaSeries.createPriceLine({
+      price: 0,
+      color: theme.grid,
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: false,
+      title: '',
+    });
+    areaSeriesRef.current = areaSeries;
+    zeroLineRef.current = zeroLine;
+
+    const handleCrosshair = (param: MouseEventParams) => {
+      if (!param.point) {
+        setHoverState(null);
+        syncGroupRef.current.notifyCrosshair('drawdown', null);
+        return;
+      }
+      const date = lightweightTimeToDate(param.time);
+      if (!date || !rowByDateRef.current.has(date)) {
+        setHoverState(null);
+        syncGroupRef.current.notifyCrosshair('drawdown', null);
+        return;
+      }
+      setHoverState({ date, x: param.point.x, y: param.point.y });
+      syncGroupRef.current.notifyCrosshair('drawdown', date);
+    };
+
+    const handleLogicalRange = (range: LogicalRange | null) => {
+      syncGroupRef.current.notifyLogicalRange('drawdown', range);
+    };
+
+    chart.subscribeCrosshairMove(handleCrosshair);
+    chart.timeScale().subscribeVisibleLogicalRangeChange(handleLogicalRange);
+
+    const stopTheme = observeDocumentTheme((_nextDark, nextTheme) => {
+      applyBaseChartTheme(chart, nextTheme);
+      setThemeTick(tick => tick + 1);
+    });
+
+    return () => {
+      stopTheme();
+      chart.unsubscribeCrosshairMove(handleCrosshair);
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleLogicalRange);
+      chart.remove();
+      chartRef.current = null;
+      areaSeriesRef.current = null;
+      zeroLineRef.current = null;
+      setHoverState(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    return syncGroup.register('drawdown', {
+      chart,
+      getPrimarySeries: () => areaSeriesRef.current,
+      resolveHoverPoint: (date: string) => {
+        const row = rowByDateRef.current.get(date);
+        return row && typeof row.drawdown === 'number' && Number.isFinite(row.drawdown)
+          ? { time: date, price: row.drawdown }
+          : null;
+      },
+      onSyncHover: (date: string | null) => {
+        if (!date || !rowByDateRef.current.has(date)) {
+          setHoverState(null);
+          return;
+        }
+        const row = rowByDateRef.current.get(date)!;
+        const x = chart.timeScale().timeToCoordinate(date as Time);
+        const y = typeof row.drawdown === 'number' && Number.isFinite(row.drawdown)
+          ? areaSeriesRef.current?.priceToCoordinate(row.drawdown) ?? 20
+          : 20;
+        setHoverState({
+          date,
+          x: typeof x === 'number' && Number.isFinite(x) ? x : 24,
+          y: typeof y === 'number' && Number.isFinite(y) ? y : 24,
+        });
+      },
+    });
+  }, [syncGroup]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const areaSeries = areaSeriesRef.current;
+    if (!chart || !areaSeries) return;
+
+    const dark = isDarkTheme();
+    const theme = chartTheme(dark);
+    areaSeries.applyOptions({
+      lineColor: resolveCssTokenColor('negative', dark),
+      topColor: resolveCssTokenColor('negative', dark, 0.2),
+      bottomColor: resolveCssTokenColor('negative', dark, 0.02),
+    });
+    zeroLineRef.current?.applyOptions({ color: theme.grid });
+    areaSeries.setData(toTimePoints(rows, row => row.drawdown));
+  }, [rows, themeTick]);
+
+  const drawdownFirstDate = rows[0]?.date ?? '';
+  const drawdownLastDate = rows[rows.length - 1]?.date ?? '';
+  useEffect(() => {
+    if (rows.length < 2) return;
+    try {
+      chartRef.current?.timeScale().fitContent();
+    } catch {
+      // Ignore fitContent on degenerate data.
+    }
+  }, [rows.length, drawdownFirstDate, drawdownLastDate]);
+
+  const hoverItem = useMemo<TooltipItem[]>(() => {
+    if (!hoverState) return [];
+    const row = rowByDate.get(hoverState.date);
+    if (!row) return [];
+    return [{
+      key: 'drawdown',
+      name: 'Drawdown',
+      value: typeof row.drawdown === 'number' && Number.isFinite(row.drawdown) ? row.drawdown : null,
+      color: 'hsl(var(--negative))',
+    }];
+  }, [hoverState, rowByDate]);
+
+  const tooltipPos = useMemo(() => {
+    if (!hoverState) return null;
+    const width = containerRef.current?.clientWidth || 640;
+    const height = containerRef.current?.clientHeight || 180;
+    return clampTooltipPosition(hoverState.x, hoverState.y, width, height, 175, 72);
+  }, [hoverState]);
+
+  return (
+    <div
+      data-testid="drawdown-canvas"
+      className="relative h-full w-full"
+      onMouseLeave={() => {
+        setHoverState(null);
+        syncGroup.notifyCrosshair('drawdown', null);
+      }}
+    >
+      <div ref={containerRef} className="h-full w-full" />
+      {!canvasSupported && (
+        <div className="absolute inset-0 flex items-center justify-center rounded-md border bg-card/90 p-4 text-center text-xs text-muted-foreground">
+          Canvas 2D rendering is not available in this environment.
+        </div>
+      )}
+      {hoverState && tooltipPos && hoverItem.length > 0 && (
+        <div className="pointer-events-none absolute z-20" style={{ left: tooltipPos.left, top: tooltipPos.top }}>
+          <PerformanceTooltipCard date={hoverState.date} items={hoverItem} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CapitalUseLightweightPane({
+  rows,
+  excessBaseline,
+  hasExposure,
+  hasTurnover,
+  hiddenSeries,
+  syncGroup,
+}: {
+  rows: PerformanceChartRow[];
+  excessBaseline: string | null;
+  hasExposure: boolean;
+  hasTurnover: boolean;
+  hiddenSeries: Record<string, boolean>;
+  syncGroup: ChartSyncGroup;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const excessSeriesRef = useRef<ISeriesApi<'Area'> | null>(null);
+  const exposureSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const turnoverSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
+  const zeroLineRef = useRef<IPriceLine | null>(null);
+  const [canvasSupported, setCanvasSupported] = useState(true);
+  const [themeTick, setThemeTick] = useState(0);
+  const [hoverState, setHoverState] = useState<{ date: string; x: number; y: number } | null>(null);
+
+  const rowByDate = useMemo(() => new Map(rows.filter(r => isPerformanceDate(r.date)).map(r => [r.date, r])), [rows]);
+  const rowByDateRef = useRef(rowByDate);
+  rowByDateRef.current = rowByDate;
+  const syncGroupRef = useRef(syncGroup);
+  syncGroupRef.current = syncGroup;
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const dark = isDarkTheme();
+    const theme = chartTheme(dark);
+
+    let chart: IChartApi;
+    try {
+      chart = createChart(container, createBaseChartOptions(theme, {
+        leftPriceScale: { visible: false, borderVisible: false },
+        rightPriceScale: { visible: false, borderVisible: false },
+      }));
+    } catch {
+      setCanvasSupported(false);
+      return;
+    }
+    setCanvasSupported(true);
+    chartRef.current = chart;
+
+    const excessSeries = chart.addSeries(AreaSeries, {
+      priceScaleId: 'left',
+      lineColor: resolveCssTokenColor('primary', dark),
+      topColor: resolveCssTokenColor('primary', dark, 0.1),
+      bottomColor: resolveCssTokenColor('primary', dark, 0),
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible: false,
+      priceFormat: { type: 'custom', formatter: formatAxisPercent(1), minMove: 0.0001 },
+    });
+    const zeroLine = excessSeries.createPriceLine({
+      price: 0,
+      color: theme.grid,
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      axisLabelVisible: false,
+      title: '',
+    });
+    const exposureSeries = chart.addSeries(LineSeries, {
+      priceScaleId: 'right',
+      color: resolveCssTokenColor('info', dark),
+      lineWidth: 2,
+      lineType: LineType.WithSteps,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible: false,
+      priceFormat: { type: 'custom', formatter: formatAxisPercent(0), minMove: 0.0001 },
+    });
+    const turnoverSeries = chart.addSeries(HistogramSeries, {
+      priceScaleId: 'right',
+      color: resolveCssTokenColor('muted-foreground', dark, 0.3),
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible: false,
+      priceFormat: { type: 'custom', formatter: formatAxisPercent(0), minMove: 0.0001 },
+    });
+
+    excessSeriesRef.current = excessSeries;
+    exposureSeriesRef.current = exposureSeries;
+    turnoverSeriesRef.current = turnoverSeries;
+    zeroLineRef.current = zeroLine;
+
+    const handleCrosshair = (param: MouseEventParams) => {
+      if (!param.point) {
+        setHoverState(null);
+        syncGroupRef.current.notifyCrosshair('capital', null);
+        return;
+      }
+      const date = lightweightTimeToDate(param.time);
+      if (!date || !rowByDateRef.current.has(date)) {
+        setHoverState(null);
+        syncGroupRef.current.notifyCrosshair('capital', null);
+        return;
+      }
+      setHoverState({ date, x: param.point.x, y: param.point.y });
+      syncGroupRef.current.notifyCrosshair('capital', date);
+    };
+
+    const handleLogicalRange = (range: LogicalRange | null) => {
+      syncGroupRef.current.notifyLogicalRange('capital', range);
+    };
+
+    chart.subscribeCrosshairMove(handleCrosshair);
+    chart.timeScale().subscribeVisibleLogicalRangeChange(handleLogicalRange);
+
+    const stopTheme = observeDocumentTheme((_nextDark, nextTheme) => {
+      applyBaseChartTheme(chart, nextTheme);
+      setThemeTick(tick => tick + 1);
+    });
+
+    return () => {
+      stopTheme();
+      chart.unsubscribeCrosshairMove(handleCrosshair);
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(handleLogicalRange);
+      chart.remove();
+      chartRef.current = null;
+      excessSeriesRef.current = null;
+      exposureSeriesRef.current = null;
+      turnoverSeriesRef.current = null;
+      zeroLineRef.current = null;
+      setHoverState(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    return syncGroup.register('capital', {
+      chart,
+      getPrimarySeries: () => (excessBaseline ? excessSeriesRef.current : exposureSeriesRef.current ?? turnoverSeriesRef.current),
+      resolveHoverPoint: (date: string) => {
+        const row = rowByDateRef.current.get(date);
+        if (!row) return null;
+        if (excessBaseline && Number.isFinite(row.excess)) return { time: date, price: row.excess };
+        if (hasExposure && Number.isFinite(row.pos_ratio)) return { time: date, price: row.pos_ratio };
+        if (hasTurnover && Number.isFinite(row.turnover)) return { time: date, price: row.turnover };
+        return null;
+      },
+      onSyncHover: (date: string | null) => {
+        if (!date || !rowByDateRef.current.has(date)) {
+          setHoverState(null);
+          return;
+        }
+        const x = chart.timeScale().timeToCoordinate(date as Time);
+        setHoverState({
+          date,
+          x: typeof x === 'number' && Number.isFinite(x) ? x : 24,
+          y: 24,
+        });
+      },
+    });
+  }, [excessBaseline, hasExposure, hasTurnover, syncGroup]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const excessSeries = excessSeriesRef.current;
+    const exposureSeries = exposureSeriesRef.current;
+    const turnoverSeries = turnoverSeriesRef.current;
+    if (!chart || !excessSeries || !exposureSeries || !turnoverSeries) return;
+
+    const dark = isDarkTheme();
+    const theme = chartTheme(dark);
+
+    chart.applyOptions({
+      leftPriceScale: { visible: Boolean(excessBaseline) && !hiddenSeries.excess },
+      rightPriceScale: { visible: (hasExposure && !hiddenSeries.pos_ratio) || (hasTurnover && !hiddenSeries.turnover) },
+    });
+
+    excessSeries.applyOptions({
+      lineColor: resolveCssTokenColor('primary', dark),
+      topColor: resolveCssTokenColor('primary', dark, 0.1),
+      bottomColor: resolveCssTokenColor('primary', dark, 0),
+      visible: Boolean(excessBaseline) && !hiddenSeries.excess,
+    });
+    zeroLineRef.current?.applyOptions({ color: theme.grid });
+    excessSeries.setData(excessBaseline ? toTimePoints(rows, row => row.excess) : []);
+
+    exposureSeries.applyOptions({
+      color: resolveCssTokenColor('info', dark),
+      visible: hasExposure && !hiddenSeries.pos_ratio,
+    });
+    exposureSeries.setData(hasExposure ? toTimePoints(rows, row => row.pos_ratio) : []);
+
+    const barColor = resolveCssTokenColor('muted-foreground', dark, 0.3);
+    turnoverSeries.applyOptions({
+      color: barColor,
+      visible: hasTurnover && !hiddenSeries.turnover,
+    });
+    turnoverSeries.setData(
+      hasTurnover
+        ? toTimePoints(rows, row => row.turnover).map(point => ({ ...point, color: barColor }))
+        : [],
+    );
+  }, [excessBaseline, hasExposure, hasTurnover, hiddenSeries, rows, themeTick]);
+
+  const capitalFirstDate = rows[0]?.date ?? '';
+  const capitalLastDate = rows[rows.length - 1]?.date ?? '';
+  useEffect(() => {
+    if (rows.length < 2) return;
+    try {
+      chartRef.current?.timeScale().fitContent();
+    } catch {
+      // Ignore fitContent on degenerate data.
+    }
+  }, [rows.length, capitalFirstDate, capitalLastDate]);
+
+  const hoverItems = useMemo<TooltipItem[]>(() => {
+    if (!hoverState) return [];
+    const row = rowByDate.get(hoverState.date);
+    if (!row) return [];
+    const items: TooltipItem[] = [];
+    if (excessBaseline && !hiddenSeries.excess) {
+      items.push({
+        key: 'excess',
+        name: `Relative excess vs ${excessBaseline}`,
+        value: Number.isFinite(row.excess) ? row.excess : null,
+        color: 'hsl(var(--primary))',
+      });
+    }
+    if (hasExposure && !hiddenSeries.pos_ratio) {
+      items.push({
+        key: 'pos_ratio',
+        name: 'Invested Ratio',
+        value: Number.isFinite(row.pos_ratio) ? row.pos_ratio : null,
+        color: 'hsl(var(--info))',
+      });
+    }
+    if (hasTurnover && !hiddenSeries.turnover) {
+      items.push({
+        key: 'turnover',
+        name: 'Turnover',
+        value: Number.isFinite(row.turnover) ? row.turnover : null,
+        color: 'hsl(var(--muted-foreground))',
+      });
+    }
+    return items;
+  }, [excessBaseline, hasExposure, hasTurnover, hiddenSeries, hoverState, rowByDate]);
+
+  const tooltipPos = useMemo(() => {
+    if (!hoverState) return null;
+    const width = containerRef.current?.clientWidth || 640;
+    const height = containerRef.current?.clientHeight || 200;
+    return clampTooltipPosition(hoverState.x, hoverState.y, width, height, 210, 100);
+  }, [hoverState]);
+
+  return (
+    <div
+      data-testid="capital-use-canvas"
+      className="relative h-full w-full"
+      onMouseLeave={() => {
+        setHoverState(null);
+        syncGroup.notifyCrosshair('capital', null);
+      }}
+    >
+      <div ref={containerRef} className="h-full w-full" />
+      {!canvasSupported && (
+        <div className="absolute inset-0 flex items-center justify-center rounded-md border bg-card/90 p-4 text-center text-xs text-muted-foreground">
+          Canvas 2D rendering is not available in this environment.
+        </div>
+      )}
+      {hoverState && tooltipPos && hoverItems.length > 0 && (
+        <div className="pointer-events-none absolute z-20" style={{ left: tooltipPos.left, top: tooltipPos.top }}>
+          <PerformanceTooltipCard date={hoverState.date} items={hoverItems} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function PerformanceCharts({
@@ -63,17 +891,18 @@ export function PerformanceCharts({
     onPeriodChange?.(key);
   };
   const [customRange, setCustomRange] = useState<{
-    report: ReportRow[]; start: number; end: number;
+    report: ReportRow[];
+    period: RangeKey;
+    start: number;
+    end: number;
   } | null>(null);
-  // A refreshed report invalidates selections made against the previous evidence.
-  const selectedRange = customRange?.report === report ? customRange : null;
+  // A refreshed report or externally synced preset invalidates the custom date window.
+  const selectedRange = customRange?.report === report && customRange.period === rangeKey ? customRange : null;
 
-  const toggleVisibility = (entry: { dataKey?: unknown }) => {
-    const rawKey = entry?.dataKey;
-    const key = typeof rawKey === 'string' || typeof rawKey === 'number' ? String(rawKey) : '';
-    if (key) {
-      setHiddenSeries(prev => ({ ...prev, [key]: !prev[key] }));
-    }
+  const syncGroup = useMemo(() => createChartSyncGroup('logical'), []);
+
+  const toggleSeriesKey = (key: string) => {
+    setHiddenSeries(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
   const declaredBenchmarkId = benchmarkId ?? String(report[0]?.benchmark_id ?? '');
@@ -131,7 +960,7 @@ export function PerformanceCharts({
     const initial = initialAccount(report);
     if (initial === null) return [];
 
-    return report.map((row, index): ChartRow => {
+    return report.map((row, index): PerformanceChartRow => {
       const account = Number(row.account);
       const strategy = Number.isFinite(account)
         ? (account / initial) - 1
@@ -171,7 +1000,12 @@ export function PerformanceCharts({
       ? chartData.findIndex(row => row.date >= date)
       : afterEnd < 0 ? chartData.length - 1 : afterEnd - 1;
     if (index < 0 || index >= chartData.length || side === 'start' && index > endIndex || side === 'end' && index < startIndex) return;
-    setCustomRange({ report, start: side === 'start' ? index : startIndex, end: side === 'end' ? index : endIndex });
+    setCustomRange({
+      report,
+      period: rangeKey,
+      start: side === 'start' ? index : startIndex,
+      end: side === 'end' ? index : endIndex,
+    });
   };
   const visibleChartData = useMemo(() => {
     if (startIndex < 0) return [];
@@ -184,7 +1018,7 @@ export function PerformanceCharts({
       startIndex === 0 && report[0]?.[`${option.field}_before`] !== undefined
         ? 0 : first[option.key],
     ]));
-    return visible.map((row): ChartRow => {
+    return visible.map((row): PerformanceChartRow => {
       const strategy = periodReturn(strategyBase, row.strategy);
       const values = row;
       const benchmarks = Object.fromEntries(Object.entries(benchmarkBases).map(([key, base]) => [
@@ -201,10 +1035,10 @@ export function PerformanceCharts({
     });
   }, [activeBenchmarkKey, benchmarkOptions, chartData, endIndex, report, startIndex]);
 
-  const visibleDrawdownData = useMemo(() => {
+  const visibleDrawdownData = useMemo<DrawdownRow[]>(() => {
     let peak = startIndex === 0 ? 0 : Number(visibleChartData[0]?.strategy);
     return visibleChartData.map(row => {
-      if (!Number.isFinite(row.strategy) || !Number.isFinite(peak)) return { date: row.date, drawdown: null as unknown as number };
+      if (!Number.isFinite(row.strategy) || !Number.isFinite(peak)) return { date: row.date, drawdown: null };
       peak = Math.max(peak, row.strategy);
       return { date: row.date, drawdown: (row.strategy - peak) / (1 + peak) };
     });
@@ -215,8 +1049,8 @@ export function PerformanceCharts({
     let worst = 0;
     let worstIdx = 0;
     visibleDrawdownData.forEach((row, index) => {
-      if (Number.isFinite(row.drawdown) && (row.drawdown as number) < worst) {
-        worst = row.drawdown as number;
+      if (typeof row.drawdown === 'number' && Number.isFinite(row.drawdown) && row.drawdown < worst) {
+        worst = row.drawdown;
         worstIdx = index;
       }
     });
@@ -226,7 +1060,7 @@ export function PerformanceCharts({
   const currentDrawdown = useMemo(() => {
     for (let index = visibleDrawdownData.length - 1; index >= 0; index -= 1) {
       const value = visibleDrawdownData[index].drawdown;
-      if (Number.isFinite(value)) return value as number;
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
     }
     return null;
   }, [visibleDrawdownData]);
@@ -246,19 +1080,9 @@ export function PerformanceCharts({
     };
   }, [activeBenchmarkKey, visibleChartData]);
 
-  const dateTicks = useMemo(() => {
-    if (!visibleChartData.length) return [];
-    const count = Math.min(5, visibleChartData.length);
-    return Array.from({ length: count }, (_, index) =>
-      visibleChartData[Math.round(index * (visibleChartData.length - 1) / Math.max(1, count - 1))].date);
-  }, [visibleChartData]);
   const firstDate = visibleChartData[0]?.date ?? '';
   const lastDate = visibleChartData[visibleChartData.length - 1]?.date ?? '';
-  const shortRange = firstDate && lastDate && Date.parse(lastDate) - Date.parse(firstDate) <= 100 * 86400000;
-  const monthLabels = dateTicks.map(date => date ? format(parseISO(date), 'MMM yy') : '');
-  const tickFormat = shortRange ? 'MMM d' : new Set(monthLabels).size < monthLabels.length ? 'MMM d, yy' : 'MMM yy';
-  const dateTick = (date: string) => date ? format(parseISO(date), tickFormat) : '';
-  const hasDrawdown = visibleDrawdownData.some(row => Number.isFinite(row.drawdown));
+  const hasDrawdown = visibleDrawdownData.some(row => typeof row.drawdown === 'number' && Number.isFinite(row.drawdown));
 
   const monthlyReturns = useMemo(() => {
     if (!report.length) return [];
@@ -292,33 +1116,13 @@ export function PerformanceCharts({
     return years;
   }, [monthlyReturns]);
 
-  const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: Array<{ name: string; value: number | string; color: string }>; label?: string }) => {
-    if (!active || !payload?.length) return null;
-    return (
-      <div className="min-w-[140px] rounded border bg-background/95 p-2.5 text-[10px] shadow-lg">
-        <p className="mb-1.5 border-b pb-1 font-semibold">{label}</p>
-        {payload.map((item) => (
-          <div key={item.name} className="flex justify-between gap-4 py-0.5">
-            <span className="flex items-center gap-1 text-muted-foreground">
-              <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: item.color }} />
-              {item.name}
-            </span>
-            <span className="font-mono tabular-nums" style={{ color: item.color }}>
-              {typeof item.value === 'number' ? Number.isFinite(item.value) ? `${(item.value * 100).toFixed(2)}%` : '—' : item.value}
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  };
-
   const colorReturn = (value: number | null) => {
-    if (value === null) return "text-muted-foreground/40";
-    return value >= 0 ? "text-positive" : "text-negative";
+    if (value === null) return 'text-muted-foreground/40';
+    return value >= 0 ? 'text-positive' : 'text-negative';
   };
 
   const bgReturn = (value: number | null) => {
-    if (value === null) return "";
+    if (value === null) return '';
     const intensity = Math.min(Math.abs(value) * 5, 0.28);
     return value >= 0 ? `rgba(34,197,94,${intensity})` : `rgba(239,68,68,${intensity})`;
   };
@@ -331,9 +1135,21 @@ export function PerformanceCharts({
   const hasExposure = chartData.some(row => Number.isFinite(row.pos_ratio));
   const hasTurnover = chartData.some(row => Number.isFinite(row.turnover));
   const hasCapitalUseChart = Boolean(excessBaseline || hasExposure || hasTurnover);
-  const activeComparisonOptions = activeComparisonKeys
-    .map(key => comparisonOptions.find(option => option.key === key) ?? null)
-    .filter((option): option is NonNullable<typeof option> => Boolean(option && seriesByKey[option.key]));
+
+  const comparisonDescriptors = useMemo<ComparisonDescriptor[]>(() => {
+    return activeComparisonKeys
+      .map(key => comparisonOptions.find(option => option.key === key) ?? null)
+      .filter((option): option is NonNullable<typeof option> => Boolean(option && seriesByKey[option.key]))
+      .map((option, index) => {
+        const isPrimary = option.key === activeBenchmarkKey;
+        return {
+          key: option.key,
+          label: option.label,
+          isPrimary,
+          tokenName: isPrimary ? 'chart-3' : COMPARISON_TOKENS[index % COMPARISON_TOKENS.length],
+        };
+      });
+  }, [activeBenchmarkKey, activeComparisonKeys, comparisonOptions, seriesByKey]);
 
   return (
     <div className="space-y-5">
@@ -341,7 +1157,7 @@ export function PerformanceCharts({
         data-testid="equity-curve-container"
         data-strategy-point-count={String(strategyPointCount)}
         data-default-benchmark={excessBaseline ?? 'unavailable'}
-        data-comparison-count={String(activeComparisonOptions.length)}
+        data-comparison-count={String(comparisonDescriptors.length)}
         data-realized-through={performanceThrough ?? 'unavailable'}
         data-equity-status={isProvisionalMtm ? 'provisional_mtm' : 'settled'}
         data-range={selectedRange ? 'custom' : rangeKey}
@@ -373,10 +1189,10 @@ export function PerformanceCharts({
                     aria-pressed={!selectedRange && rangeKey === option.key}
                     onClick={() => { setRangeKey(option.key); setCustomRange(null); }}
                     className={cn(
-                      "research-touch min-h-9 rounded px-2 py-1 text-xs font-medium transition-colors",
+                      'research-touch min-h-9 rounded px-2 py-1 text-xs font-medium transition-colors',
                       !selectedRange && rangeKey === option.key
-                        ? "bg-background text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground",
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
                     {option.label}
@@ -421,15 +1237,15 @@ export function PerformanceCharts({
           <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-3 sm:grid-cols-4">
             <div>
               <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Strategy · chart return</p>
-              <p data-testid="visible-strategy-return" className={cn("mt-1 font-mono text-sm font-semibold tabular-nums", colorReturn(visibleSummary.strategy))}>{formatPercent(visibleSummary.strategy)}</p>
+              <p data-testid="visible-strategy-return" className={cn('mt-1 font-mono text-sm font-semibold tabular-nums', colorReturn(visibleSummary.strategy))}>{formatPercent(visibleSummary.strategy)}</p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{excessBaseline ?? 'Benchmark'}</p>
-              <p data-testid="visible-benchmark-return" className={cn("mt-1 font-mono text-sm font-semibold tabular-nums", colorReturn(visibleSummary.benchmark))}>{formatPercent(visibleSummary.benchmark)}</p>
+              <p data-testid="visible-benchmark-return" className={cn('mt-1 font-mono text-sm font-semibold tabular-nums', colorReturn(visibleSummary.benchmark))}>{formatPercent(visibleSummary.benchmark)}</p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Relative excess</p>
-              <p data-testid="visible-excess-return" className={cn("mt-1 font-mono text-sm font-semibold tabular-nums", colorReturn(visibleSummary.excess))}>{formatPercent(visibleSummary.excess)}</p>
+              <p data-testid="visible-excess-return" className={cn('mt-1 font-mono text-sm font-semibold tabular-nums', colorReturn(visibleSummary.excess))}>{formatPercent(visibleSummary.excess)}</p>
             </div>
             <div>
               <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Max drawdown (chart)</p>
@@ -451,41 +1267,50 @@ export function PerformanceCharts({
             </p>
           </details>
         </CardHeader>
-        <CardContent className="h-[330px] pt-4 sm:h-[400px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={visibleChartData} syncId="performance-analysis">
-              <defs>
-                <linearGradient id="gradStrategy" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.15} />
-                  <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} strokeOpacity={0.1} />
-              <XAxis dataKey="date" ticks={dateTicks} tickFormatter={dateTick} minTickGap={24} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={value => `${(value * 100).toFixed(0)}%`} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={45} />
-              <Tooltip content={<CustomTooltip />} cursor={{ stroke: 'hsl(var(--primary))', strokeWidth: 1, strokeDasharray: '4 4' }} />
-              <Legend verticalAlign="top" align="right" height={30} iconType="circle" onClick={toggleVisibility} wrapperStyle={{ fontSize: '11px', cursor: 'pointer' }} />
-              <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" strokeDasharray="3 3" strokeOpacity={0.3} />
-              <Area isAnimationActive={false} hide={hiddenSeries.strategy} type="linear" dataKey="strategy" dot={visibleChartData.length === 1} stroke="hsl(var(--primary))" strokeWidth={2} fillOpacity={1} fill="url(#gradStrategy)" name="Alpha Engine" />
-              {activeComparisonOptions.map((option, index) => {
-                const isPrimary = option.key === activeBenchmarkKey;
-                return (
-                  <Line
-                    isAnimationActive={false}
-                    key={option.key}
-                    hide={hiddenSeries[option.key]}
-                    type="linear"
-                    dataKey={option.key}
-                    stroke={isPrimary ? 'hsl(var(--chart-3))' : COMPARISON_STROKES[index % COMPARISON_STROKES.length]}
-                    dot={visibleChartData.length === 1}
-                    strokeWidth={isPrimary ? 1.7 : 1.25}
-                    strokeDasharray={isPrimary ? '5 5' : undefined}
-                    name={option.label}
-                  />
-                );
-              })}
-            </ComposedChart>
-          </ResponsiveContainer>
+        <CardContent className="pt-3">
+          <div role="group" aria-label="Equity curve series legend" className="mb-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px]">
+            <button
+              type="button"
+              aria-pressed={!hiddenSeries.strategy}
+              onClick={() => toggleSeriesKey('strategy')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-opacity hover:bg-muted/40',
+                hiddenSeries.strategy ? 'opacity-40 line-through' : 'text-foreground',
+              )}
+            >
+              <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: 'hsl(var(--primary))' }} />
+              Alpha Engine
+            </button>
+            {comparisonDescriptors.map(option => (
+              <button
+                key={option.key}
+                type="button"
+                data-testid="benchmark-line"
+                data-key={option.key}
+                aria-pressed={!hiddenSeries[option.key]}
+                onClick={() => toggleSeriesKey(option.key)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-opacity hover:bg-muted/40',
+                  hiddenSeries[option.key] ? 'opacity-40 line-through' : 'text-foreground',
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn('inline-block w-3 border-t-2', option.isPrimary && 'border-dashed')}
+                  style={{ borderColor: `hsl(var(--${option.tokenName}))` }}
+                />
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <div className="h-[300px] sm:h-[360px]">
+            <EquityLightweightPane
+              rows={visibleChartData}
+              comparisons={comparisonDescriptors}
+              hiddenSeries={hiddenSeries}
+              syncGroup={syncGroup}
+            />
+          </div>
         </CardContent>
       </Card>
 
@@ -508,22 +1333,7 @@ export function PerformanceCharts({
             </div>
           </CardHeader>
           <CardContent className="h-[180px] pt-4 sm:h-[210px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={visibleDrawdownData} syncId="performance-analysis">
-                <defs>
-                  <linearGradient id="gradDD" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#ef4444" stopOpacity={0} />
-                    <stop offset="95%" stopColor="#ef4444" stopOpacity={0.2} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} strokeOpacity={0.1} />
-                <XAxis dataKey="date" ticks={dateTicks} tickFormatter={dateTick} minTickGap={24} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-                <YAxis tickFormatter={value => `${(value * 100).toFixed(0)}%`} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={45} domain={['dataMin', 0]} />
-                <Tooltip content={<CustomTooltip />} cursor={{ stroke: '#ef4444', strokeWidth: 1, strokeDasharray: '4 4' }} />
-                <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" strokeDasharray="3 3" strokeOpacity={0.3} />
-                <Area isAnimationActive={false} type="linear" dataKey="drawdown" stroke="#ef4444" strokeWidth={1.5} fill="url(#gradDD)" name="Drawdown" />
-              </ComposedChart>
-            </ResponsiveContainer>
+            <DrawdownLightweightPane rows={visibleDrawdownData} syncGroup={syncGroup} />
           </CardContent>
         </Card>
       )}
@@ -538,7 +1348,7 @@ export function PerformanceCharts({
               <thead>
                 <tr>
                   <th className="py-1 pr-3 text-left font-medium text-muted-foreground">Year</th>
-                  {["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].map(month => (
+                  {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map(month => (
                     <th key={month} className="px-1 py-1 text-center font-medium text-muted-foreground">{month}</th>
                   ))}
                   <th className="py-1 pl-3 text-center font-medium text-muted-foreground">Total</th>
@@ -553,14 +1363,14 @@ export function PerformanceCharts({
                       <td className="py-1 pr-3 font-mono font-medium tabular-nums">{year}</td>
                       {months.map((value, index) => (
                         <td key={index} className="px-1 py-1 text-center">
-                          <span className={cn("block rounded px-1.5 py-1 font-mono tabular-nums", colorReturn(value))} style={{ backgroundColor: bgReturn(value) }}>
-                            {value !== null ? `${(value * 100).toFixed(1)}%` : "—"}
+                          <span className={cn('block rounded px-1.5 py-1 font-mono tabular-nums', colorReturn(value))} style={{ backgroundColor: bgReturn(value) }}>
+                            {value !== null ? `${(value * 100).toFixed(1)}%` : '—'}
                           </span>
                         </td>
                       ))}
                       <td className="py-1 pl-3 text-center">
-                        <span className={cn("block rounded px-1.5 py-1 font-mono font-medium tabular-nums", colorReturn(yearReturn))} style={{ backgroundColor: bgReturn(yearReturn) }}>
-                          {yearReturn !== null ? `${(yearReturn * 100).toFixed(1)}%` : "—"}
+                        <span className={cn('block rounded px-1.5 py-1 font-mono font-medium tabular-nums', colorReturn(yearReturn))} style={{ backgroundColor: bgReturn(yearReturn) }}>
+                          {yearReturn !== null ? `${(yearReturn * 100).toFixed(1)}%` : '—'}
                         </span>
                       </td>
                     </tr>
@@ -580,21 +1390,61 @@ export function PerformanceCharts({
               {excessBaseline ? `Relative excess vs ${excessBaseline}` : 'Portfolio usage'}{hasExposure ? ' · invested ratio' : ''}{hasTurnover ? ' · turnover' : ''}
             </p>
           </CardHeader>
-          <CardContent className="h-[220px] pt-4 sm:h-[250px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={visibleChartData} syncId="performance-analysis">
-                <CartesianGrid strokeDasharray="3 3" vertical={false} strokeOpacity={0.1} />
-                <XAxis dataKey="date" ticks={dateTicks} tickFormatter={dateTick} minTickGap={24} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-                {excessBaseline && <YAxis yAxisId="left" tickFormatter={value => `${(value * 100).toFixed(1)}%`} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={45} />}
-                {(hasExposure || hasTurnover) && <YAxis yAxisId="right" orientation="right" tickFormatter={value => `${(value * 100).toFixed(0)}%`} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} width={40} />}
-                <Tooltip content={<CustomTooltip />} />
-                <Legend verticalAlign="top" align="right" height={24} iconType="circle" onClick={toggleVisibility} wrapperStyle={{ fontSize: '11px', cursor: 'pointer' }} />
-                {excessBaseline && <Area isAnimationActive={false} yAxisId="left" hide={hiddenSeries.excess} type="linear" dataKey="excess" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.08} name={`Relative excess vs ${excessBaseline}`} />}
-                {hasExposure && <Area isAnimationActive={false} yAxisId="right" hide={hiddenSeries.pos_ratio} type="stepAfter" dataKey="pos_ratio" stroke="#8b5cf6" fill="#8b5cf6" fillOpacity={0.05} name="Invested Ratio" />}
-                {hasTurnover && <Bar yAxisId="right" hide={hiddenSeries.turnover} dataKey="turnover" fill="hsl(var(--muted-foreground))" fillOpacity={0.2} maxBarSize={8} name="Turnover" />}
-                {excessBaseline && <ReferenceLine yAxisId="left" y={0} stroke="hsl(var(--muted-foreground))" strokeDasharray="3 3" strokeOpacity={0.3} />}
-              </ComposedChart>
-            </ResponsiveContainer>
+          <CardContent className="pt-3">
+            <div role="group" aria-label="Capital use series legend" className="mb-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px]">
+              {excessBaseline && (
+                <button
+                  type="button"
+                  aria-pressed={!hiddenSeries.excess}
+                  onClick={() => toggleSeriesKey('excess')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-opacity hover:bg-muted/40',
+                    hiddenSeries.excess ? 'opacity-40 line-through' : 'text-foreground',
+                  )}
+                >
+                  <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: 'hsl(var(--primary))' }} />
+                  Relative excess vs {excessBaseline}
+                </button>
+              )}
+              {hasExposure && (
+                <button
+                  type="button"
+                  aria-pressed={!hiddenSeries.pos_ratio}
+                  onClick={() => toggleSeriesKey('pos_ratio')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-opacity hover:bg-muted/40',
+                    hiddenSeries.pos_ratio ? 'opacity-40 line-through' : 'text-foreground',
+                  )}
+                >
+                  <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: 'hsl(var(--info))' }} />
+                  Invested Ratio
+                </button>
+              )}
+              {hasTurnover && (
+                <button
+                  type="button"
+                  aria-pressed={!hiddenSeries.turnover}
+                  onClick={() => toggleSeriesKey('turnover')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-opacity hover:bg-muted/40',
+                    hiddenSeries.turnover ? 'opacity-40 line-through' : 'text-foreground',
+                  )}
+                >
+                  <span aria-hidden="true" className="inline-block h-2 w-2 rounded-sm" style={{ backgroundColor: 'hsl(var(--muted-foreground))' }} />
+                  Turnover
+                </button>
+              )}
+            </div>
+            <div className="h-[200px] sm:h-[230px]">
+              <CapitalUseLightweightPane
+                rows={visibleChartData}
+                excessBaseline={excessBaseline}
+                hasExposure={hasExposure}
+                hasTurnover={hasTurnover}
+                hiddenSeries={hiddenSeries}
+                syncGroup={syncGroup}
+              />
+            </div>
           </CardContent>
         </Card>
       )}

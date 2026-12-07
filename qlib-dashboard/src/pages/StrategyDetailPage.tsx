@@ -14,7 +14,7 @@ import type { AccessTier } from '@/lib/model-access';
 import { loadDecisionForRun, type DecisionLoadState } from '@/lib/model-run-decision';
 import { loadRunSection } from '@/lib/governed-run';
 import { staleDays } from '@/lib/metrics';
-import { latestPerformanceObservation } from '@/lib/performancePeriods';
+import { latestPerformanceObservation, type PerformancePeriod } from '@/lib/performancePeriods';
 import type { ReportRow } from '@/lib/types';
 import { STRATEGY_STATUS_LABEL, summarizeStrategySignal } from '@/lib/strategy-operations';
 import type { StrategyFactorEvidence } from '@/lib/strategy-operations';
@@ -173,6 +173,10 @@ export function StrategyDetailPage() {
     if (run && run.key !== workspace.activeRunKey) workspace.selectRun(run);
   }, [run, workspace.activeRunKey, workspace.selectRun]);
 
+  const [syncedPeriod, setSyncedPeriod] = useState<PerformancePeriod | null>(null);
+  useEffect(() => {
+    setSyncedPeriod(null);
+  }, [run?.key]);
   const [decisionState, setDecisionState] = useState<DecisionLoadState | null>(null);
   const primaryCounterevidence = decisionState?.decision?.contradictory_evidence.find(row => row.outcome === 'failed')
     ?? decisionState?.decision?.gates.find(row => row.outcome === 'failed')
@@ -237,7 +241,13 @@ export function StrategyDetailPage() {
       <StrategySectionNav />
 
       <div id="summary" tabIndex={-1} className="scroll-mt-28 space-y-7 focus:outline-none">
-        <StrategyChartHero key={run.key} run={run} runs={workspace.runs} />
+        <StrategyChartHero
+          key={run.key}
+          run={run}
+          runs={workspace.runs}
+          selectedPeriod={syncedPeriod ?? undefined}
+          onPeriodChange={setSyncedPeriod}
+        />
         <OperationsReadStatus loading={loading} issues={issues} reload={reload}
           previousRead={snapshot?.readState === 'retained'} checkedAt={checkedAt} />
         <ResearchTrackingAssessment state={decisionState} evidenceCutoff={run.evidenceCutoff} primaryCounterevidence={primaryCounterevidence?.statement} />
@@ -378,7 +388,12 @@ export function StrategyDetailPage() {
             <h2 className="mt-1 text-2xl font-bold">Performance, risk, holdings and attribution</h2>
             <p className="mt-2 max-w-3xl text-sm text-muted-foreground">Hash-verified Model Run Bundle v2 remains the analytical record beneath the current operating state.</p>
           </div>
-          <FormalBacktestReview run={run} />
+          <FormalBacktestReview
+            key={run.key}
+            run={run}
+            selectedPeriod={syncedPeriod ?? undefined}
+            onPeriodChange={setSyncedPeriod}
+          />
         </EntityEvidenceSections>
       </div>
     </EntityWorkspace>
