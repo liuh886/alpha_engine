@@ -8,10 +8,10 @@
   "first_signal_date": "2026-08-10",
   "historical_retuning_allowed": false,
   "hold_common_open_eligible_sessions": 20,
-  "last_signal_date": "2026-12-09",
+  "last_signal_date": "2026-12-10",
   "launch_after": "2026-08-10",
-  "ledger_sha256": "2231feb6b707d426175d1ea7398da7092c7a1266761812408ab6d3dd4df98b92",
-  "observation_count": 82,
+  "ledger_sha256": "a373aba2b1dfdf0944e90eb0002a4e2f5fcd07873eba8a558ef7bc3ccd026379",
+  "observation_count": 83,
   "observation_sha256": {
     "2026-08-10": "72287af74753f25545222eb4d49136481bb7aaf8bbde4b794e8e4e6e6bad1484",
     "2026-08-11": "1155c59dc5e65b5e724e91992f62c14d59dd6d14705db1314ec8459803580c63",
@@ -94,7 +94,8 @@
     "2026-12-04": "400ae9ef86acef476a083c5fd4cd96cb6f2ff17f3924e53a1e4017e0a857681e",
     "2026-12-07": "55c5f08f27b4d8a6401a220eb25a5009048e16003854cdabd6b5b7170d11c033",
     "2026-12-08": "fbf02ad3059c8132c1d242c0aa1444e307f78bad75ab486667ae96f08df9a403",
-    "2026-12-09": "cdd33165fbce0093839d7177573691adf0bbe284b7bcbe95916dc31ce49f9b3c"
+    "2026-12-09": "cdd33165fbce0093839d7177573691adf0bbe284b7bcbe95916dc31ce49f9b3c",
+    "2026-12-10": "503e4e5c9f346cc1a7ef1b0cace1d1f78d9b0c4b341a66cb0175a5a09e802229"
   },
   "outcome_count": 0,
   "outcome_sha256": {},
@@ -103,7 +104,7 @@
   "required_entry_vol_state": "low",
   "research_only": true,
   "schema_version": "byd_v1_3_low_vol_prospective_v1",
-  "scorecard_sha256": "26c932aef2e23ac8ea201393d8bd60690c100f8b198923e35a13993377a318ee",
+  "scorecard_sha256": "c601282f475e226df0bef8c80df477f220ea412deca1a93c89f398bf1629a577",
   "shadow_only": true,
   "source_observation_sha256": {
     "2026-08-10": "1c0672ec303115c8361979a2c3a01340d9f8e621446e0d805e74b2d4aacfd097",
@@ -187,7 +188,8 @@
     "2026-12-04": "6be4232fa25335387a3d28a925bce4910c6f77f070a11541b7f5f0744eeabc38",
     "2026-12-07": "db47680fbace59fa6d114522d31182a472bbdef44cef74ef1771401946034173",
     "2026-12-08": "f4d6db6f2228c0615680c5ba5ca81f33b2207b627f1deaa348c7cf0347774d85",
-    "2026-12-09": "128d154da247a27ae51f0029ddf4eff66e3adafb51f3b9a500718c41e5344ddc"
+    "2026-12-09": "128d154da247a27ae51f0029ddf4eff66e3adafb51f3b9a500718c41e5344ddc",
+    "2026-12-10": "d93590794df696c89ede0e375d60381e8f70d88f95bcb4f5510c1566f98d6fbf"
   },
   "source_store": "data/research/byd_recovery_event_prospective",
   "trade_ready": false
