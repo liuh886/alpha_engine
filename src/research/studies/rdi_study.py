@@ -33,30 +33,8 @@ RDI_INPUT_READINESS_REL = Path("docs/evidence/ashare_rdi_phase2/csi300_input_rea
 
 
 def _get_git_commit(root: Path) -> str:
-    import subprocess
-    res = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode == 0 and res.stdout.strip():
-        return res.stdout.strip()
-    try:
-        repo_root = Path(__file__).resolve().parents[3]
-        res = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=repo_root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            return res.stdout.strip()
-    except Exception:
-        pass
-    raise RuntimeError(f"git_commit_unavailable: git rev-parse HEAD failed with code {res.returncode}")
+    from src.research.code_snapshot import resolve_revision
+    return resolve_revision(root, Path(__file__).resolve().parents[3])
 
 
 def _get_code_source_sha256(root: Path) -> dict[str, str]:

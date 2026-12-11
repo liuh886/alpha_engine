@@ -92,11 +92,9 @@ def _safe_target(root: Path, name: str) -> Path:
 
 def _git_head(root: Path) -> str:
     try:
-        return subprocess.check_output(
-            ["git", "-C", str(root), "rev-parse", "HEAD"],
-            stderr=subprocess.DEVNULL, text=True,
-        ).strip()
-    except (OSError, subprocess.CalledProcessError) as exc:
+        from src.research.code_snapshot import resolve_revision
+        return resolve_revision(root)
+    except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
         raise ExchangeError("a Git checkout is required to pin execution code") from exc
 
 

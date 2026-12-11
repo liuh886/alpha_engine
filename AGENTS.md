@@ -27,6 +27,29 @@ Handoff: [A-first frontend architecture](docs/product/frontend_reference_first_a
 
 ## Lightweight operating governance
 
+### 2026-12-11 Owner direction: Colab-first heavy computation
+
+For future authorized model development and complex data processing, prefer
+Colab as the execution location. Keep the local Agent responsible for development,
+lightweight checks, task/spec and source freezing, evidence validation and review.
+Model fitting/tuning, large factor materialization, historical panel transforms
+and batch research replays should use the existing Colab execution path when
+inputs are qualified and the workload fits the runtime. Keep latency-sensitive
+daily operations and the read-only console on their existing operating paths.
+
+Use the existing Study Workspace, cloud exchange, batch/shard and checkpoint
+contracts; do not create a second evaluator, registry or permanent scheduler.
+An authorized bounded job may use the official Colab CLI from this computer
+instead of requiring a manually opened notebook. This supersedes the
+manual-notebook-only execution-location restriction in the 2026-11-12 sharding
+note; its source, research, checkpoint and independent-review gates still apply.
+Choose CPU/GPU from actual implementation support, a small representative
+measurement and the job's resource budget. Preserve completed work outside the
+ephemeral VM, validate returned results, and release the session when done.
+
+See [Colab compute placement policy](docs/architecture/colab_compute_policy_2026-12-11.md)
+for workload placement, implementation status and the next integration slice.
+
 User-directed priority (2026-10-03): keep Alpha Engine simple, responsive and
 useful for research decisions. Optimize for a reliable existing operating loop
 before expanding models, factors, dashboards or infrastructure.

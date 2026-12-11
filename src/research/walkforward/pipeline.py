@@ -101,16 +101,8 @@ DEFAULT_WALK_FORWARD_CONFIG = WalkForwardConfig(
 
 def _get_git_commit(root: Path) -> str:
     """Read current git commit SHA for immutable experiment lineage. Fails closed if unavailable."""
-    res = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode != 0 or not res.stdout.strip():
-        raise RuntimeError(f"git_commit_unavailable: git rev-parse HEAD failed with code {res.returncode}")
-    return res.stdout.strip()
+    from src.research.code_snapshot import resolve_revision
+    return resolve_revision(root)
 
 
 def _get_code_source_sha256(root: Path) -> dict[str, str]:

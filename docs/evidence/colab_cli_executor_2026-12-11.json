@@ -1,0 +1,74 @@
+{
+  "schema": "alpha_colab_executor_engineering_acceptance_v1",
+  "date": "2026-12-11",
+  "status": "PASS",
+  "research_only": true,
+  "trade_ready": false,
+  "scope": "Bounded existing Walk-Forward study on CPU; retrospective engineering validation only.",
+  "pilot_code_git_base": "1e5f00efcf779a6a59b4b1e1ff83809d421d9a48",
+  "pilot_source_identity": "1ffd348ca1a40181ca2575652cb33cf46853d1d5a17515eb87da0e71e91ddd05",
+  "pilot_code_archive_sha256": "ba987549f3fe6e15d225fa6b55a1a4df967f75a9c600fef47a89e1e8f72a4fef",
+  "pilot_input_archive_sha256": "b9b50a91a4be78985c9d8034c12a3c239013560593b91212564cdc4f7991089a",
+  "pilot_spec_sha256": "f6ef657cc263df9ebe69dddfe6f4a45675f6d25f455909192657945e293e11cb",
+  "pilot_job_identity": "e24651407fb4e8b9ea692e07d59a70951a47c172b5c4446729ad3a119ab309e8",
+  "study_hash": "1da5ec61f71e49c025ab72d9023ef5433f6cc923dafc79cd2c1d39e9354cf7b1",
+  "local_cloud_study_hash_equal": true,
+  "local_cloud_metric_deltas": {
+    "overall_oos_net_return": 0.0,
+    "overall_oos_sharpe_ratio": 0.0,
+    "overall_oos_max_drawdown": 0.0,
+    "overall_benchmark_cumulative_return": 0.0,
+    "overall_oos_net_excess_return": 0.0
+  },
+  "interrupted_after_durable_download_before_ingress": true,
+  "resume_without_refit_or_new_vm": true,
+  "subsequent_offline_resume_no_transport_or_rewrite": true,
+  "runtime_terminated": true,
+  "all_sessions_probe": "[colab] No active sessions found on server.",
+  "regression": {
+    "tests": 68,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "final_utf8_and_transport_contracts": {
+    "tests": 40,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "post_pilot_changes": [
+    "Explicit UTF-8 for local JSON and worker job reads",
+    "Reuse immutable evidence writer for validation summary",
+    "Documentation"
+  ],
+  "final_source_sha256": {
+    "src/cli/main.py": "4a518b969fe7a56a88e90adfd5752092d063f5a2d6591d397574b51b2762a442",
+    "src/research/code_snapshot.py": "662cd2fb93e60eebe4b8ebba7628667c07e47b6de071010565cca8a495e49ee3",
+    "src/research/colab_executor.py": "c3665ae83e513611c5c6df48ac3342a3a1d81fa2c822c9e56f8257183019fa74",
+    "src/research/colab_worker.py": "5184f45e891af20c076d836593ae954bce7431269712186e252b8be1e1911848",
+    "src/research/cloud_exchange.py": "e56e5a44636f44301c128c52c4332c1ff46f17c0a6c9b216eaa18cc848333eee",
+    "src/research/walkforward/pipeline.py": "22e7b369a4f2bdade0ea27fdd8da46c2d174f5e7e9a4ab2a076973bb8ab747f3",
+    "src/research/studies/xgb_study.py": "689ea12208c6f664bad772270ac18693a7c94af888b5932dd7f0d2552a41e899",
+    "src/research/studies/factor_study.py": "3308cb2aebb08c96c6bca28a76655a4773eced4622310c2a89a4011f232f0fb4",
+    "src/research/studies/rdi_study.py": "2063f6c1ece806a0d7cdbeb8c0cece016473c0073202acb3a1448f7ec2b2c770",
+    "tests/test_colab_executor.py": "5ec5017a0fa53fe376ca7e2e7d9fb86a9e4a6c01500166a39b32c10f82dcdcf6",
+    "uv.lock": "e64db86650f42bf99134a00b758a5fd5d6111b1c26e822b2cac9e7e5d55211af"
+  },
+  "original_frontend_working_files_unchanged": true,
+  "retained_failures": [
+    "v1: Windows-mounted private CLI state rejected; allocated endpoint explicitly stopped",
+    "v2: CLI kernel control connection lost; endpoint explicitly stopped",
+    "v3: source dependency omitted; worker refused mismatched data proof and session terminated",
+    "v4: upload write timeouts; session terminated; v5 uses 1 MiB parts and explicit request timeout"
+  ],
+  "not_verified": [
+    "GPU acceleration",
+    "mid-fit recovery",
+    "RDI event-source adapter",
+    "generic data-transform dispatch",
+    "statistical model efficacy",
+    "formal release readiness"
+  ],
+  "local_artifacts": "artifacts/colab-cli-pilot-20261211/ (not included in a clean Git checkout)"
+}

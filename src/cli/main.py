@@ -188,6 +188,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--spec", type=Path, help="Optional JSON study spec; defaults to built-in."
     )
     study_run.add_argument("--output", type=Path, help="Optional immutable receipt output path.")
+    study_run.add_argument("--executor", choices=["local", "colab"], default="local")
+    study_run.add_argument("--exchange-recipe", type=Path, help="Hash-pinned private cloud input recipe.")
+    study_run.add_argument("--job-dir", type=Path, help="Fresh private job directory outside the repository.")
+    study_run.add_argument("--resume", action="store_true", help="Use the exact retained job/checkpoint.")
+    study_run.add_argument("--prepare-only", action="store_true", help="Freeze inputs without allocating compute.")
+    study_run.add_argument("--timeout-seconds", type=int, default=900, help="Colab wall-time budget (30..7200).")
     study_show = study_actions.add_parser("show", help="Inspect a retained research receipt.")
     study_show.add_argument("receipt", type=Path)
     study_show.add_argument(
@@ -597,11 +603,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif args.study_action == "init":
                 payload = initialize_study(_resolve(root, args.output), template=args.template)
             elif args.study_action == "run":
-                payload = run_study(
-                    _resolve(root, args.spec) if args.spec is not None else None,
-                    root,
-                    output=_resolve(root, args.output) if args.output is not None else None,
-                )
+                if args.executor == "colab":
+                    import subprocess
+                    import zipfile
+                    from src.research.colab_executor import run_colab_study
+                    errors += (ValueError, RuntimeError, subprocess.SubprocessError, zipfile.BadZipFile)
+                    if args.job_dir is None or args.output is not None:
+                        raise ValueError("Colab requires --job-dir; receipts stay incoming_unreviewed (no --output)")
+                    payload = run_colab_study(root=root, job_dir=_resolve(root, args.job_dir),
+                        spec=_resolve(root, args.spec) if args.spec else None,
+                        recipe=_resolve(root, args.exchange_recipe) if args.exchange_recipe else None,
+                        resume=args.resume, prepare_only=args.prepare_only, timeout=args.timeout_seconds)
+                else:
+                    if args.resume or args.prepare_only or args.exchange_recipe or args.job_dir:
+                        raise ResearchStudyError("cloud options require --executor colab")
+                    payload = run_study(
+                        _resolve(root, args.spec) if args.spec is not None else None,
+                        root,
+                        output=_resolve(root, args.output) if args.output is not None else None,
+                    )
                 if payload["status"] == "blocked":
                     exit_code = 10
             elif args.study_action == "show":
