@@ -4,17 +4,17 @@
     "20": {
       "candidate_incremental_return": 0.0029596877723294668,
       "strategy_returns": {
-        "byd_v1_cash": -0.15911657091875697,
-        "fixed_75_25": -0.1566278185157507,
-        "v1_dividend_75_25": -0.1566278185157507
+        "byd_v1_cash": -0.15328198123110004,
+        "fixed_75_25": -0.1507759602643387,
+        "v1_dividend_75_25": -0.1507759602643387
       }
     },
     "40": {
       "candidate_incremental_return": 0.001973231557201194,
       "strategy_returns": {
-        "byd_v1_cash": -0.16161726477448257,
-        "fixed_75_25": -0.1599629415043229,
-        "v1_dividend_75_25": -0.1599629415043229
+        "byd_v1_cash": -0.1558000265080548,
+        "fixed_75_25": -0.1541342244797721,
+        "v1_dividend_75_25": -0.1541342244797721
       }
     }
   },
@@ -22,7 +22,7 @@
   "market_states": [
     "bear"
   ],
-  "observation_count": 87,
+  "observation_count": 88,
   "prospective_days": 121,
   "prospective_eligible_observation_count": 11,
   "re_evaluation_gate": {
