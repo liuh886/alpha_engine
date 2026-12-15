@@ -16,11 +16,11 @@
   },
   "largest_positive_lifecycle_share": 0.0,
   "largest_positive_quarter_share": 0.0,
-  "last_prospective_signal_date": "2026-12-03",
+  "last_prospective_signal_date": "2026-12-15",
   "launch_after": "2026-08-10",
-  "observation_count": 84,
-  "prospective_days": 106,
-  "prospective_observation_count": 9,
+  "observation_count": 86,
+  "prospective_days": 118,
+  "prospective_observation_count": 10,
   "research_only": true,
   "scenarios": {
     "primary": {
