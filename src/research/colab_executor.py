@@ -296,9 +296,66 @@ def accept_result(job_dir: Path, plan: dict) -> dict:
     return payload
 
 
+def ingest_colab_result(job_dir: Path, root: Path) -> dict:
+    """Ingest a verified Colab study receipt into the local loopback study store.
+
+    Preserves the private incoming_unreviewed receipt untouched, enforces the
+    research-only / trade-ready boundary and exact study_hash identity, and
+    never writes into public/ or dist/.
+    """
+    from src.research.study_workspace import save_receipt_exclusive
+
+    job_dir, root = job_dir.resolve(), root.resolve()
+    plan = check_job(job_dir)
+    verified_path = job_dir / "verified-result.json"
+    candidate_path = job_dir / "incoming_unreviewed" / "study-receipt.json"
+    if not verified_path.is_file() or not candidate_path.is_file():
+        raise ExchangeError("Colab result is not verified yet; run accept_result first")
+    verified = json.loads(verified_path.read_text(encoding="utf-8"))
+    receipt = json.loads(candidate_path.read_text(encoding="utf-8"))
+    study_id = receipt.get("study_id")
+    study_hash = receipt.get("study_hash")
+    if (
+        study_id != plan["study_id"]
+        or not isinstance(study_id, str)
+        or not re.fullmatch(r"[a-zA-Z0-9._-]+", study_id)
+        or not isinstance(study_hash, str)
+        or not re.fullmatch(r"[a-f0-9]{64}", study_hash)
+        or receipt.get("research_only") is not True
+        or receipt.get("trade_ready") is not False
+        or verified.get("executor") != "colab"
+        or verified.get("source_identity") != plan["source_identity"]
+    ):
+        raise ExchangeError("verified Colab receipt failed local ingress identity checks")
+
+    local_target = root / "artifacts" / "research_studies" / study_id / f"{study_hash}.json"
+    already_present = False
+    if local_target.exists():
+        existing = json.loads(local_target.read_text(encoding="utf-8"))
+        if existing.get("study_hash") != study_hash or existing.get("study_id") != study_id:
+            raise ExchangeError(f"conflicting local study receipt at {local_target}")
+        already_present = True
+    else:
+        save_receipt_exclusive(local_target, receipt)
+
+    return {
+        "status": "already_ingested" if already_present else "ingested",
+        "study_id": study_id,
+        "study_hash": study_hash,
+        "local_receipt_path": str(local_target),
+        "private_receipt_path": str(candidate_path),
+        "evidence_review": "unreviewed",
+        "executor": "colab",
+        "source_identity": plan["source_identity"],
+        "research_only": True,
+        "trade_ready": False,
+    }
+
+
 def run_colab_study(*, root: Path, job_dir: Path, spec: Path | None = None,
                     recipe: Path | None = None, resume: bool = False,
-                    prepare_only: bool = False, timeout: int = 900) -> dict:
+                    prepare_only: bool = False, timeout: int = 900,
+                    ingest_local: bool = False) -> dict:
     job_dir = job_dir.resolve()
     if not resume and (spec is None or recipe is None):
         raise ExchangeError("Colab requires --spec and --exchange-recipe, or --resume")
@@ -310,7 +367,10 @@ def run_colab_study(*, root: Path, job_dir: Path, spec: Path | None = None,
     if (job_dir / "result.zip").exists() and cleanup_path.exists():
         cleanup = json.loads(cleanup_path.read_text(encoding="utf-8"))
         if cleanup.get("status") == "terminated" and cleanup.get("session") == "alpha-" + plan["job_id"][:16]:
-            return accept_result(job_dir, plan)
+            payload = accept_result(job_dir, plan)
+            if ingest_local:
+                payload["local_ingress"] = ingest_colab_result(job_dir, root)
+            return payload
     cli = ColabCLI(job_dir, plan["timeout_seconds"])
     created = False
     try:
@@ -351,7 +411,10 @@ def run_colab_study(*, root: Path, job_dir: Path, spec: Path | None = None,
             cli.download(f"/content/alpha-{plan['job_id']}/result.zip", job_dir / "result.partial")
             (job_dir / "result.partial").rename(job_dir / "result.zip")
             print("[alpha] Durable result checkpoint saved", file=sys.stderr, flush=True)
-        return accept_result(job_dir, plan)
+        payload = accept_result(job_dir, plan)
+        if ingest_local:
+            payload["local_ingress"] = ingest_colab_result(job_dir, root)
+        return payload
     finally:
         if created or (job_dir / "session-owner.json").exists():
             try:

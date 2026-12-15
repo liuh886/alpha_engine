@@ -248,3 +248,31 @@ def test_incomplete_exchange_is_rejected_before_allocating_compute(job, cloud, m
     with pytest.raises(ExchangeError, match='omits or changes'):
         executor.run_colab_study(root=root, job_dir=directory, spec=spec, recipe=recipe)
     assert cloud.calls == []
+
+
+def test_ingest_colab_result_writes_immutable_local_receipt_and_is_idempotent(job, cloud):
+    root, spec, recipe, directory = job
+    payload = executor.run_colab_study(
+        root=root, job_dir=directory, spec=spec, recipe=recipe, ingest_local=True
+    )
+    ingress = payload['local_ingress']
+    assert ingress['status'] == 'ingested'
+    assert ingress['evidence_review'] == 'unreviewed'
+    assert ingress['research_only'] is True
+    assert ingress['trade_ready'] is False
+    local_path = Path(ingress['local_receipt_path'])
+    assert local_path.is_file()
+    assert local_path.is_relative_to(root / 'artifacts' / 'research_studies')
+    assert Path(ingress['private_receipt_path']).is_file()
+
+    second = executor.ingest_colab_result(directory, root)
+    assert second['status'] == 'already_ingested'
+    assert second['study_hash'] == ingress['study_hash']
+
+    # Tampered candidate receipt is rejected
+    cand = directory / 'incoming_unreviewed' / 'study-receipt.json'
+    tampered = json.loads(cand.read_text(encoding='utf-8'))
+    tampered['trade_ready'] = True
+    cand.write_text(json.dumps(tampered), encoding='utf-8')
+    with pytest.raises(ExchangeError, match='local ingress identity'):
+        executor.ingest_colab_result(directory, root)

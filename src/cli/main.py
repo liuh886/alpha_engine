@@ -194,6 +194,7 @@ def _build_parser() -> argparse.ArgumentParser:
     study_run.add_argument("--resume", action="store_true", help="Use the exact retained job/checkpoint.")
     study_run.add_argument("--prepare-only", action="store_true", help="Freeze inputs without allocating compute.")
     study_run.add_argument("--timeout-seconds", type=int, default=900, help="Colab wall-time budget (30..7200).")
+    study_run.add_argument("--ingest-local", action="store_true", help="Ingest verified Colab receipt into local artifacts/research_studies.")
     study_show = study_actions.add_parser("show", help="Inspect a retained research receipt.")
     study_show.add_argument("receipt", type=Path)
     study_show.add_argument(
@@ -613,9 +614,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     payload = run_colab_study(root=root, job_dir=_resolve(root, args.job_dir),
                         spec=_resolve(root, args.spec) if args.spec else None,
                         recipe=_resolve(root, args.exchange_recipe) if args.exchange_recipe else None,
-                        resume=args.resume, prepare_only=args.prepare_only, timeout=args.timeout_seconds)
+                        resume=args.resume, prepare_only=args.prepare_only, timeout=args.timeout_seconds,
+                        ingest_local=args.ingest_local)
                 else:
-                    if args.resume or args.prepare_only or args.exchange_recipe or args.job_dir:
+                    if args.resume or args.prepare_only or args.exchange_recipe or args.job_dir or args.ingest_local:
                         raise ResearchStudyError("cloud options require --executor colab")
                     payload = run_study(
                         _resolve(root, args.spec) if args.spec is not None else None,
