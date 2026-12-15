@@ -18,6 +18,7 @@ export interface FrozenConditions {
   market: string;
   pool_id: string;
   runner_id: string;
+  strategy_id?: string;
   benchmarks: string[];
   cost_bps: number;
   rebalance_cadence: string;
@@ -74,6 +75,8 @@ export interface StudyReview {
   counter_evidence: CounterEvidenceItem[];
   conclusion: ReviewConclusion;
   scheduled_review: ScheduledReview;
+  strategy_id?: string;
+  formal_strategy_id?: string;
   lineage_fingerprint: string;
   research_only: boolean;
   trade_ready: boolean;

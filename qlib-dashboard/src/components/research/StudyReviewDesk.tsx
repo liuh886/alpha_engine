@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { GraduationCap } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
+import { ArrowUpRight, GraduationCap } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   fetchStudyReviews,
@@ -7,6 +8,40 @@ import {
   type ReviewLifecycleState,
   type StudyReview,
 } from '@/lib/study-review';
+import { LocalStudiesPanel } from './LocalStudiesPanel';
+
+function SafeNavLink({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return (
+      <Link to={to} className={className}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <a href={`#${to}`} className={className}>
+      {children}
+    </a>
+  );
+}
+
+function resolveRacetrackHref(review: StudyReview): string | null {
+  const runnerId = review.frozen_conditions.runner_id?.trim();
+  if (!runnerId) return null;
+  const market = review.frozen_conditions.market === 'cn' ? 'cn' : 'us';
+  return `/research?section=racetrack&raceMarket=${market}&raceRunner=${encodeURIComponent(runnerId)}&raceDetail=1`;
+}
+
+function resolveStrategyHref(review: StudyReview): { strategyId: string; href: string } | null {
+  const strategyId = (
+    review.strategy_id
+    ?? review.formal_strategy_id
+    ?? review.frozen_conditions.strategy_id
+  )?.trim();
+  if (!strategyId) return null;
+  return { strategyId, href: `/strategies/${encodeURIComponent(strategyId)}` };
+}
 
 const stateLabels: Record<ReviewLifecycleState, { label: string; badgeClass: string; icon?: boolean }> = {
   formulated: { label: 'Formulated', badgeClass: 'border-border bg-muted/60 text-muted-foreground' },
@@ -256,7 +291,27 @@ function ReviewModal({ review, onClose }: ReviewModalProps) {
           </div>
         </section>
 
-        <div className="flex justify-end pt-4 border-t">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {resolveRacetrackHref(review) && (
+              <SafeNavLink
+                to={resolveRacetrackHref(review)!}
+                className="inline-flex items-center gap-1 font-medium text-primary underline decoration-primary/35 underline-offset-2 hover:decoration-primary"
+              >
+                <span>Open Racetrack runner</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </SafeNavLink>
+            )}
+            {resolveStrategyHref(review) && (
+              <SafeNavLink
+                to={resolveStrategyHref(review)!.href}
+                className="inline-flex items-center gap-1 font-medium text-primary underline decoration-primary/35 underline-offset-2 hover:decoration-primary"
+              >
+                <span>Open formal strategy ({resolveStrategyHref(review)!.strategyId})</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </SafeNavLink>
+            )}
+          </div>
           <Button onClick={onClose}>Close Review</Button>
         </div>
       </div>
@@ -396,6 +451,29 @@ export function StudyReviewDesk({ attempt = 0 }: { attempt?: number }) {
                     </span>
                     <span>Next: <strong className="text-foreground">{rev.scheduled_review.next_review_session}</strong></span>
                   </div>
+
+                  {(resolveRacetrackHref(rev) || resolveStrategyHref(rev)) && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-[11px]">
+                      {resolveRacetrackHref(rev) && (
+                        <SafeNavLink
+                          to={resolveRacetrackHref(rev)!}
+                          className="inline-flex items-center gap-0.5 font-medium text-primary underline decoration-primary/35 underline-offset-2 hover:decoration-primary"
+                        >
+                          <span>Racetrack runner</span>
+                          <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                        </SafeNavLink>
+                      )}
+                      {resolveStrategyHref(rev) && (
+                        <SafeNavLink
+                          to={resolveStrategyHref(rev)!.href}
+                          className="inline-flex items-center gap-0.5 font-medium text-primary underline decoration-primary/35 underline-offset-2 hover:decoration-primary"
+                        >
+                          <span>Formal strategy</span>
+                          <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                        </SafeNavLink>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => setActiveReview(rev)}>
@@ -406,6 +484,8 @@ export function StudyReviewDesk({ attempt = 0 }: { attempt?: number }) {
           })}
         </div>
       )}
+
+      <LocalStudiesPanel attempt={attempt} />
 
       {activeReview && (
         <ReviewModal review={activeReview} onClose={() => setActiveReview(null)} />

@@ -42,7 +42,7 @@ export function ResearchHubPage() {
   const section: ResearchSection =
     rawSection === 'rdi'
       ? 'rdi'
-      : rawSection === 'reviews'
+      : rawSection === 'reviews' || rawSection === 'studies'
         ? 'reviews'
         : rawSection === 'universe'
           ? 'universe'

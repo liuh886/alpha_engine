@@ -9,6 +9,17 @@ acceptance work is tracked in #1278, #1277, #1279, #1282 and #1281; merged
 architecture PR #1276 defines the A0–A7 proposal but does not establish a
 completed release or A7 approval.
 
+## 2026-12-16 Owner direction: Personal Go-Live & Dual-Track Alpha Mining
+
+Owner approved **Personal Go-Live** on 2026-12-16:
+- Freeze multi-role commercialization release gates (multi-tier A4 auth matrices, manual 20-day A1 signoff rituals) and freeze non-core frontend expansion (Racetrack/RDI/UI polish).
+- Maintain the single-operator Personal Go-Live loop: 3 active daily strategies (`QQQ Rotation v4.3`, `US x1.3`, `BYD v1.3`; `CN_27 V1.3` remains contract-frozen) running on existing GitHub Actions + read-only Pages Console, preserving `research_only=true` and `trade_ready=false`.
+- Focus active research & Colab capacity on **parallel dual-track alpha factor & model discovery** using already-ready profiles:
+  - **Track A (US87)**: `us_selected_price_plus_fundamentals_v1` + `us_selected_ohlcv_factors_v1` to challenge and iterate `US x1.3`.
+  - **Track B (CN130)**: `cn_selected_alpha158_v1` + `cn_selected_price_plus_fundamentals_v1` to screen orthogonalized OOS factors and cross-sectional models.
+
+Record: [Personal Go-Live decision record](docs/product/personal_go_live_2026-12-16.md).
+
 ## 2026-11-02 frontend Owner decision (PR #1357)
 
 Owner selected **A: Decision-first Investment Research Workspace**.
@@ -28,6 +39,13 @@ Handoff: [A-first frontend architecture](docs/product/frontend_reference_first_a
 ## Lightweight operating governance
 
 ### 2026-12-11 Owner direction: Colab-first heavy computation
+
+2026-12-12 refinement. Keep small studies and fast checks local. Assess the
+remaining compatible trials together, including setup, transfer, checkpoint and
+cleanup time. Prefer one bounded session for a worthwhile batch, reusing the
+environment and frozen inputs. Skip verified completed trials. Use the existing
+batch runner for eligible batches, never one fresh VM per parameter combination.
+See the placement policy below for the offline estimate.
 
 For future authorized model development and complex data processing, prefer
 Colab as the execution location. Keep the local Agent responsible for development,
