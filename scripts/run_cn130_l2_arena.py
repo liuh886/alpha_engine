@@ -143,7 +143,9 @@ def _run_sim(
         iv_e = iv_last.reindex(elig_last).dropna()
         if len(iv_e) >= top_k:
             elig_last = iv_e[iv_e <= float(iv_e.quantile(1.0 - exclude_top_idiovol_pct))].index
-    latest_top10 = list(sc_last.loc[elig_last].sort_values(ascending=False).index[:top_k])
+    ranked_last = list(sc_last.loc[elig_last].sort_values(ascending=False).index)
+    latest_top10 = ranked_last[:top_k]
+    latest_backup = ranked_last[top_k : top_k + 5]
 
     metrics = {
         "n_periods": len(recs),
@@ -159,7 +161,7 @@ def _run_sim(
         "avg_exposure": round(float(exp_s.mean()), 3),
         "by_year": by_year,
     }
-    return metrics, latest_top10
+    return metrics, latest_top10, latest_backup
 
 
 def main() -> None:
@@ -213,8 +215,9 @@ def main() -> None:
 
     variants: dict[str, Any] = {}
     top10_map: dict[str, list[str]] = {}
+    backup_map: dict[str, list[str]] = {}
     for name, h, floor, idio, breadth, cost in specs:
-        m, t10 = _run_sim(
+        m, t10, bkp = _run_sim(
             score_mat=score_mat,
             dollar_vol_20d=dollar_vol_20d,
             idiovol_20d=idiovol_20d,
@@ -230,6 +233,7 @@ def main() -> None:
         )
         variants[name] = m
         top10_map[name] = t10
+        backup_map[name] = bkp
         print(
             f"{name:40s} | AnnNet={m['ann_net_ret']:+.2%} (Ex={m['ann_excess_net']:+.2%}) "
             f"| Sh={m['sharpe_net']:.3f} | MaxDD={m['max_dd']:.2%} | TO={m['avg_10d_turnover']:.3f} | Exp={m['avg_exposure']:.2f}"
@@ -260,6 +264,7 @@ def main() -> None:
             "exposure_dial": 0.40 if last_breadth < 0.30 else 1.0,
         },
         "latest_top_10": top10_map[rec_name],
+        "latest_backup_queue": backup_map[rec_name],
         "variants": variants,
         "elapsed_seconds": round(time.monotonic() - t0, 2),
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),

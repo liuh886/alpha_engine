@@ -146,19 +146,27 @@ def build_brief() -> str:
     ledger_files = sorted(ledger_dir.glob("*.jsonl")) if ledger_dir.exists() else []
     if ledger_files:
         lines += [
-            "## 4. L3 Prospective Shadow Ledgers",
+            "## 4. L3 Prospective Shadow Ledgers (A/B Control: Raw Quant vs. AI Risk-Veto)",
             "",
-            "| Shadow Strategy | Market | Entries | Latest As-Of | Exposure Dial | Entry SHA |",
-            "| --- | --- | ---: | --- | ---: | --- |",
+            "| Shadow Strategy | Group | Market | Entries | Latest As-Of | Exposure | VETO -> Backup | Entry SHA |",
+            "| --- | --- | --- | ---: | --- | ---: | --- | --- |",
         ]
         for lf in ledger_files:
             rows = [json.loads(x) for x in lf.read_text(encoding="utf-8").splitlines() if x.strip()]
             if not rows:
                 continue
             last = rows[-1]
+            va = last.get("veto_audit") or {}
+            grp = "B (AI Veto)" if va.get("ab_group") == "B_ai_veto" else "A (Raw Quant)"
+            if va:
+                rem = ",".join(va.get("removed_vetoes") or []) or "none"
+                pro = ",".join(va.get("promoted_backups") or []) or "none"
+                sub = f"`-{rem}` -> `+{pro}`"
+            else:
+                sub = "—"
             lines.append(
-                f"| `{last['shadow_id']}` | `{str(last['market']).upper()}` | {len(rows)} "
-                f"| `{last['as_of_date']}` | `{last['exposure_dial']*100:.0f}%` "
+                f"| `{last['shadow_id']}` | {grp} | `{str(last['market']).upper()}` | {len(rows)} "
+                f"| `{last['as_of_date']}` | `{last['exposure_dial']*100:.0f}%` | {sub} "
                 f"| `{str(last['entry_sha256'])[:12]}` |"
             )
         lines.append("")

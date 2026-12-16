@@ -22,10 +22,43 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ARENA_DIR = ROOT / "artifacts/research_studies/champion_challenger_20261216"
 DEFAULT_LEDGER_DIR = ROOT / "artifacts/shadow_ledgers"
+DEFAULT_BRIEFS_DIR = ROOT / "artifacts/briefs"
 
 
 class ShadowLedgerError(ValueError):
     """Raised when a shadow ledger record violates append-only or boundary rules."""
+
+
+def apply_ai_risk_veto(
+    top_symbols: list[str],
+    backup_symbols: list[str],
+    veto_symbols: set[str],
+) -> tuple[list[str], list[str], list[str]]:
+    """Mechanically replace VETO symbols with rank-ordered non-VETO backups.
+
+    Returns (final_basket, removed_vetoes, promoted_backups).
+    """
+    removed = [s for s in top_symbols if s in veto_symbols]
+    kept = [s for s in top_symbols if s not in veto_symbols]
+    promoted: list[str] = []
+    target_len = len(top_symbols)
+    for b in backup_symbols:
+        if len(kept) >= target_len:
+            break
+        if b not in veto_symbols and b not in kept:
+            kept.append(b)
+            promoted.append(b)
+    return kept, removed, promoted
+
+
+def _latest_veto_memo(briefs_dir: Path) -> tuple[Path | None, dict[str, Any]]:
+    if not briefs_dir.exists():
+        return None, {}
+    files = sorted(briefs_dir.glob("ai_risk_veto_*.json"))
+    if not files:
+        return None, {}
+    path = files[-1]
+    return path, json.loads(path.read_text(encoding="utf-8"))
 
 
 def _canonical_hash(payload: dict[str, Any]) -> str:
@@ -45,6 +78,7 @@ def build_shadow_entry(
     top_symbols: list[str],
     causal_regime: dict[str, Any],
     source_artifact: str,
+    veto_audit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not (0.0 <= exposure_dial <= 1.0):
         raise ShadowLedgerError(f"exposure_dial must be in [0, 1], got {exposure_dial}")
@@ -56,7 +90,7 @@ def build_shadow_entry(
     if cash_weight > 0.0:
         weights["CASH"] = cash_weight
 
-    core = {
+    core: dict[str, Any] = {
         "schema_version": "1.0",
         "shadow_id": shadow_id,
         "market": market,
@@ -72,6 +106,8 @@ def build_shadow_entry(
         "research_only": True,
         "trade_ready": False,
     }
+    if veto_audit is not None:
+        core["veto_audit"] = veto_audit
     entry_sha = _canonical_hash(core)
     return {
         **core,
@@ -109,15 +145,77 @@ def append_shadow_entry(ledger_path: Path, entry: dict[str, Any]) -> dict[str, A
 def record_from_arena_receipts(
     arena_dir: Path = DEFAULT_ARENA_DIR,
     ledger_dir: Path = DEFAULT_LEDGER_DIR,
+    briefs_dir: Path = DEFAULT_BRIEFS_DIR,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
+    veto_path, veto_memo = _latest_veto_memo(briefs_dir)
+    veto_tracks = veto_memo.get("tracks") or {}
+
+    def _record_ab_pair(
+        *,
+        shadow_id: str,
+        market: str,
+        pool_id: str,
+        as_of_date: str,
+        data_hash: str,
+        slice_id: str,
+        exposure_dial: float,
+        raw_top: list[str],
+        backup_queue: list[str],
+        causal_regime: dict[str, Any],
+        source_artifact: str,
+    ) -> None:
+        # Group A: Raw Quant Top-K
+        entry_a = build_shadow_entry(
+            shadow_id=shadow_id,
+            market=market,
+            pool_id=pool_id,
+            as_of_date=as_of_date,
+            data_hash=data_hash,
+            slice_id=slice_id,
+            exposure_dial=exposure_dial,
+            top_symbols=raw_top,
+            causal_regime=causal_regime,
+            source_artifact=source_artifact,
+        )
+        results.append(append_shadow_entry(ledger_dir / f"{shadow_id}.jsonl", entry_a))
+
+        # Group B: Quant + AI Risk-Veto Mechanical Substitution (when memo exists for track)
+        track_veto = veto_tracks.get(shadow_id)
+        if isinstance(track_veto, dict) and veto_path is not None:
+            veto_syms = {str(v["symbol"]) for v in (track_veto.get("veto") or []) if "symbol" in v}
+            final_b, removed, promoted = apply_ai_risk_veto(raw_top, backup_queue, veto_syms)
+            memo_rel = (
+                str(veto_path.relative_to(ROOT).as_posix()) if veto_path.is_relative_to(ROOT) else str(veto_path)
+            )
+            entry_b = build_shadow_entry(
+                shadow_id=f"{shadow_id}_ab_veto",
+                market=market,
+                pool_id=pool_id,
+                as_of_date=as_of_date,
+                data_hash=data_hash,
+                slice_id=slice_id,
+                exposure_dial=exposure_dial,
+                top_symbols=final_b,
+                causal_regime=causal_regime,
+                source_artifact=source_artifact,
+                veto_audit={
+                    "ab_group": "B_ai_veto",
+                    "baseline_shadow_id": shadow_id,
+                    "veto_memo_path": memo_rel,
+                    "veto_memo_as_of": veto_memo.get("as_of_date"),
+                    "removed_vetoes": removed,
+                    "promoted_backups": promoted,
+                },
+            )
+            results.append(append_shadow_entry(ledger_dir / f"{shadow_id}_ab_veto.jsonl", entry_b))
 
     us_path = arena_dir / "us87_l2_challenger.json"
     if us_path.is_file():
         d = json.loads(us_path.read_text(encoding="utf-8"))
         snap = d["latest_snapshots"]["latest_cutoff_signal"]
         regime = snap["causal_regime"]
-        entry = build_shadow_entry(
+        _record_ab_pair(
             shadow_id="us87_a2_h20_ma100",
             market="us",
             pool_id=d["pool_id"],
@@ -125,17 +223,17 @@ def record_from_arena_receipts(
             data_hash=d["data_hash"],
             slice_id=d["slice_id"],
             exposure_dial=float(regime["exp_Regime_TrendMA100"]),
-            top_symbols=[x["symbol"] if isinstance(x, dict) else str(x) for x in snap["a2_top10"]],
+            raw_top=[x["symbol"] if isinstance(x, dict) else str(x) for x in snap["a2_top10"]],
+            backup_queue=[x["symbol"] if isinstance(x, dict) else str(x) for x in snap.get("a2_backup_queue", [])],
             causal_regime=regime,
             source_artifact=str(us_path.relative_to(ROOT).as_posix()) if us_path.is_relative_to(ROOT) else str(us_path),
         )
-        results.append(append_shadow_entry(ledger_dir / "us87_a2_h20_ma100.jsonl", entry))
 
     cn_path = arena_dir / "cn130_l2_challenger.json"
     if cn_path.is_file():
         d = json.loads(cn_path.read_text(encoding="utf-8"))
         regime = d["latest_regime"]
-        entry = build_shadow_entry(
+        _record_ab_pair(
             shadow_id="cn130_floor10_h15",
             market="cn",
             pool_id=d["pool_id"],
@@ -143,11 +241,11 @@ def record_from_arena_receipts(
             data_hash=d["data_hash"],
             slice_id=d["slice_id"],
             exposure_dial=1.0,  # CN_Floor10_H15_20bps uses 100% invested (breadth overlay rejected in L2)
-            top_symbols=list(d["latest_top_10"]),
+            raw_top=list(d["latest_top_10"]),
+            backup_queue=list(d.get("latest_backup_queue", [])),
             causal_regime=regime,
             source_artifact=str(cn_path.relative_to(ROOT).as_posix()) if cn_path.is_relative_to(ROOT) else str(cn_path),
         )
-        results.append(append_shadow_entry(ledger_dir / "cn130_floor10_h15.jsonl", entry))
 
     return results
 

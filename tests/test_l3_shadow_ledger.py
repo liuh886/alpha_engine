@@ -11,6 +11,7 @@ from scripts.generate_daily_decision_brief import build_brief
 from scripts.record_l3_shadow_ledger import (
     ShadowLedgerError,
     append_shadow_entry,
+    apply_ai_risk_veto,
     build_shadow_entry,
 )
 
@@ -64,6 +65,15 @@ def test_shadow_ledger_rejects_trade_ready_violation(tmp_path: Path):
     bad = {"as_of_date": "2026-11-19", "research_only": True, "trade_ready": True, "entry_sha256": "0" * 64}
     with pytest.raises(ShadowLedgerError, match="boundary"):
         append_shadow_entry(ledger, bad)
+
+
+def test_apply_ai_risk_veto_mechanical_substitution():
+    raw = ["PDD", "APP", "MSFT", "WMT", "COST"]
+    backups = ["ORCL", "NVDA", "META"]
+    final, removed, promoted = apply_ai_risk_veto(raw, backups, {"PDD", "ORCL"})
+    assert removed == ["PDD"]
+    assert promoted == ["NVDA"]
+    assert final == ["APP", "MSFT", "WMT", "COST", "NVDA"]
 
 
 def test_daily_decision_brief_renders_research_only_markdown():
