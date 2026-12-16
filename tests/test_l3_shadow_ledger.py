@@ -76,6 +76,24 @@ def test_apply_ai_risk_veto_mechanical_substitution():
     assert final == ["APP", "MSFT", "WMT", "COST", "NVDA"]
 
 
+def test_shadow_ledger_allows_zero_exposure_cash_for_event_models():
+    entry = build_shadow_entry(
+        shadow_id="us87_vcp_asymmetric_v1",
+        market="us",
+        pool_id="us_selected_equities_v2",
+        as_of_date="2026-11-19",
+        data_hash="b" * 64,
+        slice_id="slice_us_test",
+        exposure_dial=0.0,
+        top_symbols=[],
+        causal_regime={"style": "asymmetric_event"},
+        source_artifact="artifacts/test.json",
+        event_positions={"active_positions": [], "fresh_triggers_today": []},
+    )
+    assert entry["target_weights"] == {"CASH": 1.0}
+    assert entry["event_positions"]["active_positions"] == []
+
+
 def test_daily_decision_brief_renders_research_only_markdown():
     md = build_brief()
     assert "# Personal AI CIO — Daily Decision Brief" in md
