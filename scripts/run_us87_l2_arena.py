@@ -526,7 +526,9 @@ def main() -> None:
 
     def _snapshot_at(dt: pd.Timestamp) -> dict[str, Any]:
         reg = regime_df.loc[dt]
-        a2_top = a2_score.loc[dt].dropna().sort_values(ascending=False).head(TOP_K)
+        a2_ranked = a2_score.loc[dt].dropna().sort_values(ascending=False)
+        a2_top = a2_ranked.head(TOP_K)
+        a2_backup = a2_ranked.iloc[TOP_K : TOP_K + 5]
         a1_top = a1_score.loc[dt].dropna().sort_values(ascending=False).head(TOP_K)
         return {
             "date": str(dt.date()),
@@ -542,6 +544,10 @@ def main() -> None:
             "a2_top10": [
                 {"symbol": sym, "rank_z_score": round(float(val), 4)}
                 for sym, val in a2_top.items()
+            ],
+            "a2_backup_queue": [
+                {"symbol": sym, "rank_z_score": round(float(val), 4)}
+                for sym, val in a2_backup.items()
             ],
             "a1_top10": [
                 {"symbol": sym, "rank_z_score": round(float(val), 4)}
