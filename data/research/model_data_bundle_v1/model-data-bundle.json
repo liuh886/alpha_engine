@@ -1,6 +1,6 @@
 {
-  "built_at": "2026-11-27T18:37:35+00:00",
-  "bundle_id": "9ee3ad706335fe7a832e32cbcb15ca8996cdb6e5c51a0ceb95cb17f11ae3ec4f",
+  "built_at": "2026-11-29T12:56:17+00:00",
+  "bundle_id": "8134d5b1b71d7e23cb8eb892d507b7740f50dcfa647964329d8e6be4afc605ab",
   "components": [
     {
       "component_id": "corporate_actions.cn_selected_equities_v3",
@@ -210,7 +210,7 @@
         "candidate_observation_start": "2026-04-16",
         "promotion_blocker": null,
         "promotion_eligible": true,
-        "provider_identity_sha256": "0f475060c6755efa508609ca55ead1c27dc7c7978b7c46d74e0bac086d704c33",
+        "provider_identity_sha256": "4d0bd3da05b1c2be083a207456c9452db3a858a488fb143b9e19f476238345a9",
         "requested_cutoff": "2026-11-27",
         "retained_common_history_end": "2026-11-27",
         "source_status": "selected_pool_price_refresh_ready",
@@ -222,7 +222,7 @@
       "invalid_symbols": [],
       "last_date": "2026-11-27",
       "manifest_path": "components/cn-selected-pool-prices.json",
-      "manifest_sha256": "e8e9d39f1198cd1d5f37b14a10a3c0c546ba250ddfc352d7a2ceaa7584776b4a",
+      "manifest_sha256": "692da504733f49592ce7efec47dacc22d10740823b1b851190f4c5afc9d35247",
       "market": "cn",
       "missing_symbols": [],
       "not_yet_applicable_symbols": [],
@@ -231,9 +231,7 @@
       "providers": [
         "AKSHARE",
         "AKSHARE_SINA",
-        "AKSHARE_SINA_FUND",
-        "TENCENT_QFQ_HISTORY",
-        "TUSHARE"
+        "TENCENT_QFQ_HISTORY"
       ],
       "quarantined_symbols": [],
       "ready_symbol_count": 130,
@@ -251,7 +249,7 @@
         "candidate_observation_start": "2025-06-05",
         "promotion_blocker": null,
         "promotion_eligible": true,
-        "provider_identity_sha256": "ec1e9bcc14784d4087c55e2aca4a1fe12099d53912d55f2ea2ec17b823666d9c",
+        "provider_identity_sha256": "ec1e6513d7c88f5f4dc8ba4d410c6b18c963b2cdc5139ef6686705c4b759ff72",
         "requested_cutoff": "2026-11-19",
         "retained_common_history_end": "2026-08-04",
         "source_status": "selected_pool_price_refresh_ready",
@@ -265,7 +263,7 @@
       "invalid_symbols": [],
       "last_date": "2026-11-19",
       "manifest_path": "components/us-selected-pool-prices.json",
-      "manifest_sha256": "18259853576f295a6507080213ad7c93816660fc3d5753208471b13b293b5c8d",
+      "manifest_sha256": "6684e4672e0d75cae035c73e321b073e7c506004321fad9f50b8d76a78db3360",
       "market": "us",
       "missing_symbols": [],
       "not_yet_applicable_symbols": [],
@@ -327,15 +325,15 @@
   "frontend_indexes": {
     "data_components": {
       "path": "data-components.json",
-      "sha256": "ff9a06dcc1f6a5bd6b1669583c1cc3fbcf2b7d8eed4f6ded00e3dacea2297f0a"
+      "sha256": "cf73805850742a9d2292d55b7e281f91c5fceb15b2aef135cf8d27a31b3e2284"
     },
     "model_data_readiness": {
       "path": "model-data-readiness.json",
-      "sha256": "6e53c7361b7882fdd372d51718ae422331d21a1890d48aa5b79bc24a918dc8c1"
+      "sha256": "3076c6ed7b216ceda4076c07700da1dce2f941c1bc6aa980d822f69631dfb598"
     },
     "training_profiles": {
       "path": "training-profiles.json",
-      "sha256": "1dec1eb7a76346da54ae9e7b81d3bece90606d86dd8d6e192df8b837164f19cf"
+      "sha256": "8eccb5e369f9e34ba5063ffc258a98197644a222c1df953b87bae21f2f0e0921"
     }
   },
   "research_only": true,
@@ -403,7 +401,7 @@
               "candidate_observation_start": "2026-04-16",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "0f475060c6755efa508609ca55ead1c27dc7c7978b7c46d74e0bac086d704c33",
+              "provider_identity_sha256": "4d0bd3da05b1c2be083a207456c9452db3a858a488fb143b9e19f476238345a9",
               "requested_cutoff": "2026-11-27",
               "retained_common_history_end": "2026-11-27",
               "source_status": "selected_pool_price_refresh_ready",
@@ -415,7 +413,7 @@
             "invalid_symbols": [],
             "last_date": "2026-11-27",
             "manifest_path": "components/cn-selected-pool-prices.json",
-            "manifest_sha256": "e8e9d39f1198cd1d5f37b14a10a3c0c546ba250ddfc352d7a2ceaa7584776b4a",
+            "manifest_sha256": "692da504733f49592ce7efec47dacc22d10740823b1b851190f4c5afc9d35247",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -424,9 +422,7 @@
             "providers": [
               "AKSHARE",
               "AKSHARE_SINA",
-              "AKSHARE_SINA_FUND",
-              "TENCENT_QFQ_HISTORY",
-              "TUSHARE"
+              "TENCENT_QFQ_HISTORY"
             ],
             "quarantined_symbols": [],
             "ready_symbol_count": 130,
@@ -510,7 +506,7 @@
               "candidate_observation_start": "2026-04-16",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "0f475060c6755efa508609ca55ead1c27dc7c7978b7c46d74e0bac086d704c33",
+              "provider_identity_sha256": "4d0bd3da05b1c2be083a207456c9452db3a858a488fb143b9e19f476238345a9",
               "requested_cutoff": "2026-11-27",
               "retained_common_history_end": "2026-11-27",
               "source_status": "selected_pool_price_refresh_ready",
@@ -522,7 +518,7 @@
             "invalid_symbols": [],
             "last_date": "2026-11-27",
             "manifest_path": "components/cn-selected-pool-prices.json",
-            "manifest_sha256": "e8e9d39f1198cd1d5f37b14a10a3c0c546ba250ddfc352d7a2ceaa7584776b4a",
+            "manifest_sha256": "692da504733f49592ce7efec47dacc22d10740823b1b851190f4c5afc9d35247",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -531,9 +527,7 @@
             "providers": [
               "AKSHARE",
               "AKSHARE_SINA",
-              "AKSHARE_SINA_FUND",
-              "TENCENT_QFQ_HISTORY",
-              "TUSHARE"
+              "TENCENT_QFQ_HISTORY"
             ],
             "quarantined_symbols": [],
             "ready_symbol_count": 130,
@@ -578,7 +572,7 @@
               "candidate_observation_start": "2026-04-16",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "0f475060c6755efa508609ca55ead1c27dc7c7978b7c46d74e0bac086d704c33",
+              "provider_identity_sha256": "4d0bd3da05b1c2be083a207456c9452db3a858a488fb143b9e19f476238345a9",
               "requested_cutoff": "2026-11-27",
               "retained_common_history_end": "2026-11-27",
               "source_status": "selected_pool_price_refresh_ready",
@@ -590,7 +584,7 @@
             "invalid_symbols": [],
             "last_date": "2026-11-27",
             "manifest_path": "components/cn-selected-pool-prices.json",
-            "manifest_sha256": "e8e9d39f1198cd1d5f37b14a10a3c0c546ba250ddfc352d7a2ceaa7584776b4a",
+            "manifest_sha256": "692da504733f49592ce7efec47dacc22d10740823b1b851190f4c5afc9d35247",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -599,9 +593,7 @@
             "providers": [
               "AKSHARE",
               "AKSHARE_SINA",
-              "AKSHARE_SINA_FUND",
-              "TENCENT_QFQ_HISTORY",
-              "TUSHARE"
+              "TENCENT_QFQ_HISTORY"
             ],
             "quarantined_symbols": [],
             "ready_symbol_count": 130,
@@ -826,7 +818,7 @@
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ec1e9bcc14784d4087c55e2aca4a1fe12099d53912d55f2ea2ec17b823666d9c",
+              "provider_identity_sha256": "ec1e6513d7c88f5f4dc8ba4d410c6b18c963b2cdc5139ef6686705c4b759ff72",
               "requested_cutoff": "2026-11-19",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
@@ -840,7 +832,7 @@
             "invalid_symbols": [],
             "last_date": "2026-11-19",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "18259853576f295a6507080213ad7c93816660fc3d5753208471b13b293b5c8d",
+            "manifest_sha256": "6684e4672e0d75cae035c73e321b073e7c506004321fad9f50b8d76a78db3360",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -908,7 +900,7 @@
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ec1e9bcc14784d4087c55e2aca4a1fe12099d53912d55f2ea2ec17b823666d9c",
+              "provider_identity_sha256": "ec1e6513d7c88f5f4dc8ba4d410c6b18c963b2cdc5139ef6686705c4b759ff72",
               "requested_cutoff": "2026-11-19",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
@@ -922,7 +914,7 @@
             "invalid_symbols": [],
             "last_date": "2026-11-19",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "18259853576f295a6507080213ad7c93816660fc3d5753208471b13b293b5c8d",
+            "manifest_sha256": "6684e4672e0d75cae035c73e321b073e7c506004321fad9f50b8d76a78db3360",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -975,7 +967,7 @@
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ec1e9bcc14784d4087c55e2aca4a1fe12099d53912d55f2ea2ec17b823666d9c",
+              "provider_identity_sha256": "ec1e6513d7c88f5f4dc8ba4d410c6b18c963b2cdc5139ef6686705c4b759ff72",
               "requested_cutoff": "2026-11-19",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
@@ -989,7 +981,7 @@
             "invalid_symbols": [],
             "last_date": "2026-11-19",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "18259853576f295a6507080213ad7c93816660fc3d5753208471b13b293b5c8d",
+            "manifest_sha256": "6684e4672e0d75cae035c73e321b073e7c506004321fad9f50b8d76a78db3360",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
