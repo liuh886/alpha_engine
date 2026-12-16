@@ -1,8 +1,19 @@
-import type { ReactNode } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NavMarker, NavPoint } from '@/lib/nav-series';
 import type { HorizonCoverage } from '@/lib/performancePeriods';
+import { resolveCssTokenColor } from '@/lib/chart-theme';
+import { createLightweightChartsHarness } from '@/test/lightweight-charts-harness';
+
+const harness = vi.hoisted(() => ({ current: null as ReturnType<typeof createLightweightChartsHarness> | null }));
+
+vi.mock('lightweight-charts', async () => {
+  const { createLightweightChartsHarness: makeHarness } = await import('@/test/lightweight-charts-harness');
+  const instance = makeHarness();
+  harness.current = instance;
+  return instance.moduleExports;
+});
+
 import {
   NavChart,
   NavChartTooltip,
@@ -10,68 +21,6 @@ import {
   type NavChartSeries,
   type NavChartTooltipProps,
 } from './NavChart';
-
-vi.mock('recharts', () => ({
-  ResponsiveContainer: ({ children }: { children: ReactNode }) => <>{children}</>,
-  LineChart: ({ data, children }: { data: unknown[]; children: ReactNode }) => (
-    <div data-testid="line-chart" data-chart={JSON.stringify(data)}>{children}</div>
-  ),
-  CartesianGrid: ({ stroke }: { stroke?: string }) => (
-    <div data-testid="cartesian-grid" data-stroke={stroke} />
-  ),
-  XAxis: ({ tickFormatter, tick }: { tickFormatter?: (value: string) => string; tick?: { fill?: string } }) => (
-    <div
-      data-testid="x-axis"
-      data-tick-fill={tick?.fill}
-      data-sample={tickFormatter ? tickFormatter('2026-01-03') : undefined}
-    />
-  ),
-  YAxis: ({ label, tick }: {
-    label?: { value?: string };
-    tick?: { fill?: string };
-  }) => <div data-testid="y-axis" data-label={label?.value} data-tick-fill={tick?.fill} />,
-  Tooltip: () => null,
-  ReferenceLine: ({ x, y }: { x?: string | number; y?: string | number }) => (
-    <div data-testid={x === undefined ? 'index-line' : 'activity-line'} data-x={x} data-y={y} />
-  ),
-  ReferenceDot: ({ x, y, fill, onClick, shape }: {
-    x?: string | number;
-    y?: string | number;
-    fill?: string;
-    onClick?: () => void;
-    shape?: { props?: { side?: string } };
-  }) => (
-    <button
-      type="button"
-      data-testid="activity-dot"
-      data-x={x}
-      data-y={y}
-      data-fill={fill}
-      data-side={shape?.props?.side}
-      onClick={onClick}
-    />
-  ),
-  Line: ({ dataKey, name, stroke, strokeDasharray, strokeWidth, dot, connectNulls }: {
-    dataKey?: string;
-    name?: string;
-    stroke?: string;
-    strokeDasharray?: string;
-    strokeWidth?: number;
-    dot?: boolean;
-    connectNulls?: boolean;
-  }) => (
-    <div
-      data-testid="series-line"
-      data-key={dataKey}
-      data-name={name}
-      data-stroke={stroke}
-      data-dash={strokeDasharray ?? ''}
-      data-width={strokeWidth}
-      data-dot={String(dot)}
-      data-connect-nulls={String(connectNulls)}
-    />
-  ),
-}));
 
 const strategy: NavPoint[] = [
   { date: '2026-01-01', value: 100 },
@@ -111,10 +60,9 @@ const hiddenMarker: NavMarker = {
   trades: [],
 };
 
-function chartRows(): Array<Record<string, number | string>> {
-  const raw = screen.getByTestId('line-chart').getAttribute('data-chart');
-  return JSON.parse(raw ?? '[]') as Array<Record<string, number | string>>;
-}
+beforeEach(() => {
+  harness.current?.reset();
+});
 
 describe('buildNavChartModel', () => {
   it('aligns exact dates only and rebases each series to 100 at the first common date', () => {
@@ -165,39 +113,35 @@ describe('buildNavChartModel', () => {
 });
 
 describe('NavChart', () => {
-  it('plots the exact-date model with foundation theme tokens and accessible labels', () => {
+  it('plots the exact-date model on Lightweight Charts with foundation theme tokens and accessible labels', () => {
     render(<NavChart series={series} periodLabel="1M" />);
-    const rows = chartRows();
-    expect(rows.map(row => row.date)).toEqual(['2026-01-02', '2026-01-03']);
-    expect(rows[0].strategy).toBe(100);
-    expect(rows[0].qqq).toBe(100);
-    expect(rows[1].strategy).toBeCloseTo(110, 10);
-    expect(rows[1].qqq).toBeCloseTo(105, 10);
+    const mock = harness.current!;
+    expect(mock.createChart).toHaveBeenCalledTimes(1);
+    const chart = mock.charts[0];
+    expect(chart.series).toHaveLength(2);
 
-    const lines = screen.getAllByTestId('series-line');
-    expect(lines).toHaveLength(2);
-    expect(lines[0].getAttribute('data-key')).toBe('strategy');
-    expect(lines[0].getAttribute('data-stroke')).toBe('hsl(var(--chart-1))');
-    expect(lines[0].getAttribute('data-dash')).toBe('');
-    expect(lines[0].getAttribute('data-width')).toBe('2.2');
-    expect(lines[0].getAttribute('data-dot')).toBe('false');
-    expect(lines[0].getAttribute('data-connect-nulls')).toBe('false');
-    expect(lines[1].getAttribute('data-stroke')).toBe('hsl(var(--chart-2))');
-    expect(lines[1].getAttribute('data-dash')).toBe('5 4');
-    expect(lines[1].getAttribute('data-width')).toBe('1.5');
+    const [primary, baseline] = chart.series;
+    expect(primary.data).toEqual([
+      { time: '2026-01-02', value: 100 },
+      { time: '2026-01-03', value: expect.closeTo(110, 10) },
+    ]);
+    expect(baseline.data).toEqual([
+      { time: '2026-01-02', value: 100 },
+      { time: '2026-01-03', value: expect.closeTo(105, 10) },
+    ]);
 
-    for (const element of screen.getAllByTestId(/series-line|cartesian-grid|x-axis|y-axis/)) {
-      for (const attribute of ['data-stroke', 'data-tick-fill']) {
-        const value = element.getAttribute(attribute);
-        if (!value) continue;
-        expect(value).toMatch(/^hsl\(var\(--[a-z0-9-]+\)\)$/);
-      }
-    }
-    expect(screen.getByTestId('cartesian-grid').getAttribute('data-stroke')).toBe('hsl(var(--chart-grid))');
-    expect(screen.getByTestId('x-axis').getAttribute('data-tick-fill')).toBe('hsl(var(--chart-axis))');
-    expect(screen.getByTestId('y-axis').getAttribute('data-label')).toBe('Indexed to 100');
-    expect(screen.getByTestId('x-axis').getAttribute('data-sample')).toBe('Jan 3');
-    expect(screen.getByTestId('index-line').getAttribute('data-y')).toBe('100');
+    expect(primary.options.color).toBe(resolveCssTokenColor('chart-1', false));
+    expect(primary.options.lineStyle).toBe(0); // Solid
+    expect(primary.options.lineWidth).toBe(2);
+    expect(baseline.options.color).toBe(resolveCssTokenColor('chart-2', false));
+    expect(baseline.options.lineStyle).toBe(2); // Dashed
+    expect(baseline.options.lineWidth).toBe(1);
+
+    // Reference price line at 100.
+    expect(primary.priceLines).toHaveLength(1);
+    expect(primary.priceLines[0].options.price).toBe(100);
+
+    expect(screen.getByText('Indexed to 100')).toBeInTheDocument();
     expect(screen.getByRole('figure', { name: '1M NAV chart indexed to 100' })).toBeInTheDocument();
   });
 
@@ -211,15 +155,15 @@ describe('NavChart', () => {
         periodLabel="1M"
       />,
     );
-    const lines = screen.getAllByTestId('series-line');
-    expect(lines[0].getAttribute('data-stroke')).toBe('hsl(var(--chart-1))');
-    expect(lines[1].getAttribute('data-stroke')).toBe('hsl(var(--positive))');
-    for (const line of lines) {
-      expect(line.getAttribute('data-stroke')).not.toContain('#');
+    const chart = harness.current!.charts[0];
+    expect(chart.series[0].options.color).toBe(resolveCssTokenColor('chart-1', false));
+    expect(chart.series[1].options.color).toBe(resolveCssTokenColor('positive', false));
+    for (const s of chart.series) {
+      expect(String(s.options.color)).not.toContain('#');
     }
   });
 
-  it('draws markers only on retained exact dates and discloses the hidden ones', () => {
+  it('draws markers only on retained exact dates, routes clicks, and discloses hidden ones', () => {
     const onMarkerSelect = vi.fn();
     render(
       <NavChart
@@ -230,16 +174,18 @@ describe('NavChart', () => {
       />,
     );
 
-    const dots = screen.getAllByTestId('activity-dot');
-    expect(dots).toHaveLength(1);
-    expect(dots[0].getAttribute('data-x')).toBe('2026-01-02');
-    expect(dots[0].getAttribute('data-y')).toBe('100');
-    expect(dots[0].getAttribute('data-fill')).toBe('hsl(var(--positive))');
-    expect(dots[0].getAttribute('data-side')).toBe('buy');
-    expect(screen.getAllByTestId('activity-line')).toHaveLength(1);
-    expect(screen.queryByTestId('activity-line')?.getAttribute('data-x')).toBe('2026-01-02');
+    const mock = harness.current!;
+    expect(mock.markerPlugins).toHaveLength(1);
+    expect(mock.markerPlugins[0].markers).toEqual([
+      expect.objectContaining({
+        time: '2026-01-02',
+        position: 'belowBar',
+        shape: 'arrowUp',
+        color: resolveCssTokenColor('positive', false),
+      }),
+    ]);
 
-    fireEvent.click(dots[0]);
+    act(() => mock.charts[0].emitClick({ time: '2026-01-02', point: { x: 20, y: 20 } }));
     expect(onMarkerSelect).toHaveBeenCalledWith(marker);
 
     expect(screen.getByTestId('nav-chart-hidden-markers')).toHaveTextContent(
@@ -252,7 +198,7 @@ describe('NavChart', () => {
     expect(onMarkerSelect).toHaveBeenCalledTimes(2);
   });
 
-  it('encodes buy, sell and mixed activity with shapes, not color alone', () => {
+  it('encodes buy, sell and mixed activity with distinct shapes and positions, not color alone', () => {
     const sideMarkers: NavMarker[] = [
       { ...marker, date: '2026-01-01', side: 'buy' },
       { ...marker, date: '2026-01-02', side: 'sell' },
@@ -266,18 +212,37 @@ describe('NavChart', () => {
       />,
     );
 
-    const dots = screen.getAllByTestId('activity-dot');
-    expect(dots.map(dot => dot.getAttribute('data-side'))).toEqual(['buy', 'sell', 'mixed']);
-    expect(dots.map(dot => dot.getAttribute('data-fill'))).toEqual([
-      'hsl(var(--positive))',
-      'hsl(var(--negative))',
-      'hsl(var(--warning))',
+    const markers = harness.current!.markerPlugins[0].markers;
+    expect(markers.map(item => item.shape)).toEqual(['arrowUp', 'arrowDown', 'circle']);
+    expect(markers.map(item => item.position)).toEqual(['belowBar', 'aboveBar', 'aboveBar']);
+    expect(markers.map(item => item.color)).toEqual([
+      resolveCssTokenColor('positive', false),
+      resolveCssTokenColor('negative', false),
+      resolveCssTokenColor('warning', false),
     ]);
 
     const key = screen.getByRole('list', { name: 'Activity marker key' });
     expect(within(key).getByText('Buy / increase')).toBeInTheDocument();
     expect(within(key).getByText('Sell / decrease')).toBeInTheDocument();
     expect(within(key).getByText('Buy and sell')).toBeInTheDocument();
+  });
+
+  it('announces the hovered date and shows/clears the horizontal hover guide line', () => {
+    render(<NavChart series={series} markers={[marker]} periodLabel="1M" />);
+    const chart = harness.current!.charts[0];
+
+    expect(screen.queryByTestId('nav-chart-tooltip')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.nav-chart-hover-line')).toHaveLength(0);
+
+    act(() => chart.emitCrosshair({ time: '2026-01-02', point: { x: 100, y: 80 } }));
+    expect(screen.getByTestId('nav-chart-tooltip-date')).toHaveTextContent('Jan 2, 2026');
+    expect(screen.getByTestId('nav-chart-tooltip')).toHaveTextContent('Observation date');
+    expect(screen.getByTestId('nav-chart-tooltip-marker')).toHaveTextContent('Buy / increase · 2 trades');
+    expect(document.querySelectorAll('.nav-chart-hover-line')).toHaveLength(1);
+
+    act(() => chart.emitCrosshair({}));
+    expect(screen.queryByTestId('nav-chart-tooltip')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.nav-chart-hover-line')).toHaveLength(0);
   });
 
   it('adds a spoken window and return summary when one is supplied', () => {
@@ -304,11 +269,11 @@ describe('NavChart', () => {
         periodLabel="1M"
       />,
     );
-    const lines = screen.getAllByTestId('series-line');
-    expect(lines[1].getAttribute('data-stroke')).toBe('hsl(var(--chart-6))');
-    expect(lines[1].getAttribute('data-dash')).toBe('');
-    expect(lines[2].getAttribute('data-stroke')).toBe('hsl(var(--chart-2))');
-    expect(lines[2].getAttribute('data-dash')).toBe('5 4');
+    const chart = harness.current!.charts[0];
+    expect(chart.series[1].options.color).toBe(resolveCssTokenColor('chart-6', false));
+    expect(chart.series[1].options.lineStyle).toBe(0); // Solid
+    expect(chart.series[2].options.color).toBe(resolveCssTokenColor('chart-2', false));
+    expect(chart.series[2].options.lineStyle).toBe(2); // Dashed
     const legend = screen.getByRole('list', { name: 'Chart series' });
     expect(within(legend).getByText('Model')).toBeInTheDocument();
     expect(within(legend).getByText('Baseline')).toBeInTheDocument();
@@ -324,8 +289,8 @@ describe('NavChart', () => {
         periodLabel="1M"
       />,
     );
-    expect(screen.getAllByTestId('series-line')[1].getAttribute('data-stroke'))
-      .toBe('hsl(var(--muted-foreground))');
+    expect(harness.current!.charts[0].series[1].options.color)
+      .toBe(resolveCssTokenColor('muted-foreground', false));
   });
 
   it('describes the indexed window and the exact-date comparison basis', () => {
@@ -386,7 +351,7 @@ describe('NavChart', () => {
     const empty = screen.getByTestId('nav-chart-empty');
     expect(empty).toHaveAttribute('role', 'status');
     expect(empty).toHaveTextContent('Only one exact-date observation is retained.');
-    expect(screen.queryByTestId('line-chart')).not.toBeInTheDocument();
+    expect(harness.current!.createChart).not.toHaveBeenCalled();
     expect(screen.getByTestId('nav-chart-window')).toHaveTextContent('1W · No aligned observations');
   });
 });

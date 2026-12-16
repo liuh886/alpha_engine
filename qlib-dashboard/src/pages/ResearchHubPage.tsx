@@ -4,12 +4,13 @@ import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RdiResearchStatus } from '@/components/RdiResearchStatus';
 import { StudyReviewDesk } from '@/components/research/StudyReviewDesk';
+import { UniverseExplorer } from '@/components/research/UniverseExplorer';
 import { cn } from '@/lib/utils';
 
 const Racetrack = lazy(() => import('@/components/racetrack/RacetrackWorkspace')
   .then(module => ({ default: module.RacetrackWorkspace })));
 
-type ResearchSection = 'racetrack' | 'reviews' | 'rdi';
+type ResearchSection = 'racetrack' | 'reviews' | 'universe' | 'rdi';
 
 const AREAS: { id: ResearchSection; title: string; description: string }[] = [
   {
@@ -23,6 +24,11 @@ const AREAS: { id: ResearchSection; title: string; description: string }[] = [
     description: 'Continuous empirical lifecycle: frozen thesis tracking, counter-evidence collection, and review checkpoints.',
   },
   {
+    id: 'universe',
+    title: 'Universe · US87 / CN130 pools',
+    description: 'Browse full selected-pool equities, governed references, multi-horizon returns, and indicator readiness.',
+  },
+  {
     id: 'rdi',
     title: 'RDI · A-share risk research',
     description: 'Source-bound historical price comparisons; no validated risk probability or score.',
@@ -34,7 +40,13 @@ export function ResearchHubPage() {
   const [attempt, setAttempt] = useState(0);
   const rawSection = params.get('section');
   const section: ResearchSection =
-    rawSection === 'rdi' ? 'rdi' : rawSection === 'reviews' ? 'reviews' : 'racetrack';
+    rawSection === 'rdi'
+      ? 'rdi'
+      : rawSection === 'reviews' || rawSection === 'studies'
+        ? 'reviews'
+        : rawSection === 'universe'
+          ? 'universe'
+          : 'racetrack';
 
   const select = (next: ResearchSection) => setParams(previous => {
     const updated = new URLSearchParams(previous);
@@ -58,7 +70,7 @@ export function ResearchHubPage() {
       </div>
       <Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Refresh status</Button>
     </header>
-    <div className="ae-surface grid overflow-hidden divide-y divide-border/70 sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+    <div className="ae-surface grid overflow-hidden divide-y divide-border/70 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x"
       aria-label="Independent research areas">
       {AREAS.map(area => {
         const active = section === area.id;
@@ -82,6 +94,7 @@ export function ResearchHubPage() {
     </div>
     {section === 'rdi' ? <RdiResearchStatus attempt={attempt} /> :
      section === 'reviews' ? <StudyReviewDesk attempt={attempt} /> :
+     section === 'universe' ? <UniverseExplorer attempt={attempt} /> :
       <Suspense fallback={<p role="status">Loading Racetrack research…</p>}><Racetrack /></Suspense>}
   </div>;
 }

@@ -11,6 +11,7 @@ from src.data.corporate_actions.event_store import (
     CorporateActionEvent,
     normalize_corporate_action,
 )
+from src.data.provider_timeout import bounded_requests_timeout, run_with_deadline
 
 
 def _hash(payload: Mapping[str, Any]) -> str:
@@ -107,10 +108,26 @@ def yfinance_actions_to_corporate_actions(
     return sorted(unique.values(), key=lambda event: (event.effective_date, event.event_type))
 
 
-def fetch_yfinance_actions(symbol: str) -> pd.DataFrame:
+def fetch_yfinance_actions(
+    symbol: str,
+    *,
+    timeout_seconds: float | None = None,
+) -> pd.DataFrame:
     try:
         import yfinance as yf
     except Exception as exc:
         raise RuntimeError(f"yfinance import failed: {exc}") from exc
-    frame = yf.Ticker(symbol).actions
-    return frame.copy() if frame is not None else pd.DataFrame()
+
+    def _fetch() -> pd.DataFrame:
+        frame = yf.Ticker(symbol).actions
+        return frame.copy() if frame is not None else pd.DataFrame()
+
+    if timeout_seconds is None:
+        return _fetch()
+    with bounded_requests_timeout(timeout_seconds):
+        return run_with_deadline(
+            _fetch,
+            timeout_seconds=timeout_seconds,
+            request_timeout_seconds=timeout_seconds,
+            label=f"yfinance_actions:{symbol}",
+        )

@@ -1,31 +1,35 @@
-import type { ReactNode } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createLightweightChartsHarness } from "@/test/lightweight-charts-harness";
+
+const harness = vi.hoisted(() => ({ current: null as ReturnType<typeof createLightweightChartsHarness> | null }));
+
+vi.mock("lightweight-charts", async () => {
+  const { createLightweightChartsHarness: makeHarness } = await import("@/test/lightweight-charts-harness");
+  const instance = makeHarness();
+  harness.current = instance;
+  return instance.moduleExports;
+});
 
 import { PerformanceCharts } from "./PerformanceCharts";
 
-vi.mock("recharts", () => ({
-  ResponsiveContainer: ({ children }: { children: ReactNode }) => <>{children}</>,
-  ComposedChart: ({ data, children }: { data: unknown[]; children: ReactNode }) => (
-    <div data-testid="chart-data" data-chart={JSON.stringify(data)}>{children}</div>
-  ),
-  Area: () => null,
-  Bar: () => null,
-  Brush: () => null,
-  CartesianGrid: () => null,
-  Legend: () => null,
-  Line: ({ dataKey, name }: { dataKey: string; name: string }) => (
-    <span data-testid="benchmark-line" data-key={dataKey}>{name}</span>
-  ),
-  ReferenceLine: () => null,
-  Tooltip: () => null,
-  XAxis: () => null,
-  YAxis: () => null,
-}));
+beforeEach(() => {
+  harness.current?.reset();
+});
 
-function equityChartData() {
-  const raw = screen.getAllByTestId("chart-data")[0].getAttribute("data-chart");
-  return JSON.parse(raw || "[]") as Array<Record<string, number | string | null>>;
+function equitySeriesData() {
+  const equityChart = harness.current!.charts[0];
+  return equityChart ? equityChart.series : [];
+}
+
+function drawdownSeriesData() {
+  const chart = harness.current!.charts[1];
+  return chart ? chart.series[0]?.data ?? [] : [];
+}
+
+function capitalUseSeries() {
+  const chart = harness.current!.charts[2];
+  return chart ? chart.series : [];
 }
 
 describe("PerformanceCharts benchmark infrastructure", () => {
@@ -53,6 +57,7 @@ describe("PerformanceCharts benchmark infrastructure", () => {
     expect(screen.getByTestId('visible-benchmark-return')).toHaveTextContent('10.00%');
     expect(screen.getByTestId('visible-excess-return')).toHaveTextContent('9.09%');
   });
+
   it("shows QQQ as the named default baseline for US evidence", () => {
     render(
       <PerformanceCharts report={[
@@ -62,11 +67,12 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       ]} />,
     );
 
-    const data = equityChartData();
-    expect(data[0].benchmark_qqq).toBe(0);
-    expect(data[1].benchmark_qqq).toBeCloseTo(0.005, 10);
-    expect(data[2].benchmark_qqq).toBeCloseTo(0.01, 10);
-    expect(data[2].excess).toBeCloseTo(1.02 / 1.01 - 1, 10);
+    const [strategySeries, benchmarkSeries] = equitySeriesData();
+    expect(strategySeries.data).toHaveLength(3);
+    expect(benchmarkSeries.data[0].value).toBe(0);
+    expect(benchmarkSeries.data[1].value).toBeCloseTo(0.005, 10);
+    expect(benchmarkSeries.data[2].value).toBeCloseTo(0.01, 10);
+    expect(capitalUseSeries()[0].data[2].value).toBeCloseTo(1.02 / 1.01 - 1, 10);
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-default-benchmark", "QQQ");
     expect(screen.getAllByTestId("benchmark-line").some((line) => line.textContent === "QQQ")).toBe(true);
   });
@@ -80,9 +86,9 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       ]} />,
     );
 
-    const data = equityChartData();
-    expect(data[1].benchmark_csi300).toBeCloseTo(0.01, 10);
-    expect(data[1].excess).toBeCloseTo(1.04 / 1.01 - 1, 10);
+    const [, benchmarkSeries] = equitySeriesData();
+    expect(benchmarkSeries.data[1].value).toBeCloseTo(0.01, 10);
+    expect(capitalUseSeries()[0].data[1].value).toBeCloseTo(1.04 / 1.01 - 1, 10);
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-default-benchmark", "CSI 300");
     expect(screen.getAllByTestId("benchmark-line").some((line) => line.textContent === "CSI 300")).toBe(true);
   });
@@ -96,9 +102,8 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       ]} />,
     );
 
-    const data = equityChartData();
-    expect(data[1].excess).toBeCloseTo(1.04 / 1.01 - 1, 10);
-    expect(data[1].primary_benchmark_key).toBe("benchmark_csi300");
+    expect(capitalUseSeries()[0].data[1].value).toBeCloseTo(1.04 / 1.01 - 1, 10);
+    expect(screen.getByTestId("benchmark-line")).toHaveAttribute("data-key", "benchmark_csi300");
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-default-benchmark", "CSI 300");
   });
 
@@ -119,7 +124,7 @@ describe("PerformanceCharts benchmark infrastructure", () => {
 
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-default-benchmark", "BYD v1.1");
     expect(screen.getAllByTestId("benchmark-line").some(line => line.textContent === "BYD v1.1")).toBe(true);
-    expect(equityChartData()[1].excess).toBeCloseTo(1.05 / 1.01 - 1, 10);
+    expect(capitalUseSeries()[0].data[1].value).toBeCloseTo(1.05 / 1.01 - 1, 10);
   });
 
   it("can overlay several comparisons without changing Excess until the primary changes", () => {
@@ -131,13 +136,13 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       ]} />,
     );
 
-    expect(equityChartData()[1].excess).toBeCloseTo(1.08 / 1.02 - 1, 10);
+    expect(capitalUseSeries()[0].data[1].value).toBeCloseTo(1.08 / 1.02 - 1, 10);
     fireEvent.click(screen.getByLabelText("Benchmark comparisons"));
     fireEvent.click(screen.getByLabelText("Compare CSI 300"));
 
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-comparison-count", "2");
     expect(screen.getAllByTestId("benchmark-line").map(line => line.textContent)).toEqual(expect.arrayContaining(["QQQ", "CSI 300"]));
-    expect(equityChartData()[1].excess).toBeCloseTo(1.08 / 1.02 - 1, 10);
+    expect(capitalUseSeries()[0].data[1].value).toBeCloseTo(1.08 / 1.02 - 1, 10);
   });
 
   it("plots 10-session returns on their realized holding-end date", () => {
@@ -148,9 +153,9 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       ]} />,
     );
 
-    const data = equityChartData();
-    expect(data[0].date).toBe("2026-07-16");
-    expect(data[1].date).toBe("2026-07-30");
+    const [strategySeries] = equitySeriesData();
+    expect(strategySeries.data[0].time).toBe("2026-07-16");
+    expect(strategySeries.data[1].time).toBe("2026-07-30");
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-realized-through", "2026-07-30");
     expect(screen.getByText("Settled returns through 2026-07-30")).toBeInTheDocument();
   });
@@ -164,9 +169,9 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       ]} />,
     );
 
-    const data = equityChartData();
-    expect(data[2].benchmark_qqq).toBeCloseTo(0.01, 10);
-    expect(data[2].excess).toBeCloseTo(1.02 / 1.01 - 1, 10);
+    const [, benchmarkSeries] = equitySeriesData();
+    expect(benchmarkSeries.data[2].value).toBeCloseTo(0.01, 10);
+    expect(capitalUseSeries()[0].data[2].value).toBeCloseTo(1.02 / 1.01 - 1, 10);
     expect(screen.getAllByTestId("benchmark-line").some((line) => line.textContent === "Benchmark")).toBe(false);
   });
 
@@ -179,10 +184,10 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       ]} />,
     );
 
-    const data = equityChartData();
-    expect(data[0].benchmark).toBe(0);
-    expect(data[1].benchmark).toBeCloseTo(0.01, 10);
-    expect(data[2].benchmark).toBeCloseTo(0.0201, 10);
+    const [, benchmarkSeries] = equitySeriesData();
+    expect(benchmarkSeries.data[0].value).toBe(0);
+    expect(benchmarkSeries.data[1].value).toBeCloseTo(0.01, 10);
+    expect(benchmarkSeries.data[2].value).toBeCloseTo(0.0201, 10);
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-default-benchmark", "SPY");
     expect(screen.getAllByTestId("benchmark-line").some((line) => line.textContent === "SPY")).toBe(true);
   });
@@ -196,10 +201,10 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       ]} />,
     );
 
-    const data = equityChartData();
-    expect(data.every((row) => row.benchmark_qqq === null)).toBe(true);
-    expect(data.every((row) => row.excess === null)).toBe(true);
+    expect(equitySeriesData()).toHaveLength(1);
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-default-benchmark", "unavailable");
+    expect(screen.getByTestId("visible-benchmark-return")).toHaveTextContent("—");
+    expect(screen.getByTestId("visible-excess-return")).toHaveTextContent("—");
     expect(screen.getByText("QQQ unavailable")).toBeInTheDocument();
   });
 
@@ -216,10 +221,10 @@ describe("PerformanceCharts benchmark infrastructure", () => {
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-range", "all");
     fireEvent.click(screen.getByRole("button", { name: "1Y" }));
 
-    const data = equityChartData();
-    expect(data.map(row => row.date)).toEqual(["2026-01-01", "2026-08-01"]);
-    expect(data[0].strategy).toBeCloseTo(0);
-    expect(data[1].strategy).toBeCloseTo(0.25);
+    const [strategySeries] = equitySeriesData();
+    expect(strategySeries.data.map(row => row.time)).toEqual(["2026-01-01", "2026-08-01"]);
+    expect(strategySeries.data[0].value).toBeCloseTo(0);
+    expect(strategySeries.data[1].value).toBeCloseTo(0.25);
     expect(screen.getByTestId("equity-curve-container")).toHaveAttribute("data-range", "1y");
     expect(screen.getByTestId("visible-strategy-return")).toHaveTextContent("25.00%");
   });
@@ -232,9 +237,9 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       ]} />,
     );
 
-    const data = equityChartData();
-    expect(data[1].pos_ratio).toBeCloseTo(80 / 101, 10);
-    expect(data[1].turnover).toBeCloseTo(0.25, 10);
+    const [, exposureSeries, turnoverSeries] = capitalUseSeries();
+    expect(exposureSeries.data[1].value).toBeCloseTo(80 / 101, 10);
+    expect(turnoverSeries.data[1].value).toBeCloseTo(0.25, 10);
     expect(screen.getByText("Capital Use")).toBeInTheDocument();
   });
 
@@ -266,18 +271,19 @@ describe("PerformanceCharts benchmark infrastructure", () => {
     fireEvent.change(screen.getByLabelText('Performance end date'), { target: { value: '2026-01-20' } });
     expect(screen.getByTestId('equity-curve-container')).toHaveAttribute('data-range', 'custom');
     expect(screen.getByTestId('visible-period-dates')).toHaveTextContent('2026-01-08 – 2026-01-15');
-    const curves = equityChartData();
-    expect(curves.map(row => row.date)).toEqual(['2026-01-08', '2026-01-15']);
-    expect(curves[0].strategy).toBeCloseTo(0);
-    expect(curves[1].strategy).toBeCloseTo(-0.25);
-    expect(curves[1].benchmark_qqq).toBeCloseTo(-0.1);
+    const [strategySeries, benchmarkSeries] = equitySeriesData();
+    expect(strategySeries.data.map(row => row.time)).toEqual(['2026-01-08', '2026-01-15']);
+    expect(strategySeries.data[0].value).toBeCloseTo(0);
+    expect(strategySeries.data[1].value).toBeCloseTo(-0.25);
+    expect(benchmarkSeries.data[1].value).toBeCloseTo(-0.1);
     expect(screen.getByTestId('visible-strategy-return')).toHaveTextContent('-25.00%');
     expect(screen.getByTestId('max-drawdown-stat')).toHaveTextContent('-25.00%');
-    const charts = screen.getAllByTestId('chart-data').map(node => JSON.parse(node.getAttribute('data-chart') ?? '[]'));
-    expect(charts.every(rows => rows.length === 2)).toBe(true);
-    expect(charts[1][1].drawdown).toBeCloseTo(-0.25);
+    expect(drawdownSeriesData()).toHaveLength(2);
+    expect(drawdownSeriesData()[1].value).toBeCloseTo(-0.25);
+    expect(capitalUseSeries()[0].data).toHaveLength(2);
+
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
-    expect(equityChartData()).toHaveLength(4);
+    expect(equitySeriesData()[0].data).toHaveLength(4);
     expect(screen.getByTestId('visible-strategy-return')).toHaveTextContent('8.00%');
   });
 
@@ -289,7 +295,8 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       { date: '2026-03-01', account: 144, bench_qqq: 121 },
     ]} />);
     fireEvent.change(screen.getByLabelText('Performance start date'), { target: { value: '2026-01-01' } });
-    expect(equityChartData().every(row => row.benchmark_qqq === null)).toBe(true);
+    const [, benchmarkSeries] = equitySeriesData();
+    expect(benchmarkSeries.data).toEqual([]);
     expect(screen.getByTestId('visible-benchmark-return')).toHaveTextContent('—');
     expect(screen.getByRole('note')).toHaveTextContent('no valid wealth series at both selected boundaries');
     expect(screen.getByTestId('visible-strategy-return')).toHaveTextContent('20.00%');
@@ -301,21 +308,21 @@ describe("PerformanceCharts benchmark infrastructure", () => {
       { date: '2026-01-02', account: 90 },
     ]} />);
     fireEvent.change(screen.getByLabelText('Performance start date'), { target: { value: '2026-01-02' } });
-    expect(equityChartData()).toHaveLength(1);
+    expect(equitySeriesData()[0].data).toHaveLength(1);
     expect(screen.getByTestId('max-drawdown-stat')).toHaveTextContent('0.00%');
     rerender(<PerformanceCharts report={[
       { date: '2026-02-01', account: 100 },
       { date: '2026-02-02', account: 120 },
       { date: '2026-02-03', account: 130 },
     ]} />);
-    expect(equityChartData()).toHaveLength(3);
+    expect(equitySeriesData()[0].data).toHaveLength(3);
     expect(screen.getByTestId('visible-period-dates')).toHaveTextContent('2026-02-01 – 2026-02-03');
     expect(screen.getByTestId('visible-strategy-return')).toHaveTextContent('30.00%');
   });
 
   it("handles empty report gracefully", () => {
     render(<PerformanceCharts report={[]} />);
-    expect(equityChartData()).toEqual([]);
+    expect(equitySeriesData()[0].data).toEqual([]);
   });
 
   it("handles invalid initial account", () => {
@@ -325,7 +332,7 @@ describe("PerformanceCharts benchmark infrastructure", () => {
         { date: "2026-01-02", account: 0 },
       ]} />,
     );
-    expect(equityChartData()).toEqual([]);
+    expect(equitySeriesData()[0].data).toEqual([]);
   });
 
   it("handles missing date rows in monthly returns", () => {
@@ -336,9 +343,10 @@ describe("PerformanceCharts benchmark infrastructure", () => {
         { date: "2026-01-03", account: 10_200 },
       ]} />,
     );
-    expect(equityChartData().length).toBeGreaterThan(0);
-    expect(screen.getAllByTestId("chart-data").length).toBeGreaterThanOrEqual(1);
+    expect(equitySeriesData()[0].data.map(row => row.time)).toEqual(["2026-01-01", "2026-01-03"]);
+    expect(harness.current!.charts.length).toBeGreaterThanOrEqual(2);
   });
+
   it("includes initial losses, excludes before fields from benchmarks, and switches 1M/3M/1Y", () => {
     render(<PerformanceCharts benchmarkId="000300" report={[
       { date: "2025-01-01", account_before: 1, account: 0.95, bench_hs300_before: 1, bench_hs300: 0.96 },
@@ -351,16 +359,21 @@ describe("PerformanceCharts benchmark infrastructure", () => {
     expect(screen.getByTestId("visible-benchmark-return")).toHaveTextContent("20.00%");
     expect(screen.getByTestId("visible-excess-return")).toHaveTextContent("19.17%");
     expect(screen.getByTestId('chart-return-basis')).toHaveTextContent('declared opening wealth before the first observation; includes the first interval');
-    expect(equityChartData()[0].strategy).toBeCloseTo(-0.05);
-    expect(Object.keys(equityChartData()[0]).some(key => key.endsWith('_before'))).toBe(false);
+    expect(equitySeriesData()[0].data[0].value).toBeCloseTo(-0.05);
+    expect(screen.getAllByTestId('benchmark-line').every(node => !String(node.getAttribute('data-key')).endsWith('_before'))).toBe(true);
+
     fireEvent.click(screen.getByRole('button', { name: '1M' }));
     expect(screen.getByTestId('chart-return-basis')).toHaveTextContent('wealth at the first selected observation (2026-08-01)');
-    expect(equityChartData()[0].strategy).toBeCloseTo(0);
-    expect(equityChartData()[0].benchmark_csi300).toBeCloseTo(0);
-    expect(equityChartData()[equityChartData().length - 1].strategy).toBeCloseTo(0.1);
-    expect(equityChartData()[equityChartData().length - 1].benchmark_csi300).toBeCloseTo(1.2 / 1.1 - 1);
-    expect(equityChartData()[equityChartData().length - 1].excess).toBeCloseTo(1.1 / (1.2 / 1.1) - 1);
+    expect(equitySeriesData()[0].data[0].value).toBeCloseTo(0);
+    expect(equitySeriesData()[1].data[0].value).toBeCloseTo(0);
+    const stratData = equitySeriesData()[0].data;
+    const benchData = equitySeriesData()[1].data;
+    const excessData = capitalUseSeries()[0].data;
+    expect(stratData[stratData.length - 1].value).toBeCloseTo(0.1);
+    expect(benchData[benchData.length - 1].value).toBeCloseTo(1.2 / 1.1 - 1);
+    expect(excessData[excessData.length - 1].value).toBeCloseTo(1.1 / (1.2 / 1.1) - 1);
     expect(screen.getByTestId('visible-strategy-return')).toHaveTextContent('10.00%');
+
     fireEvent.click(screen.getByRole('button', { name: '3M' }));
     expect(screen.getByTestId('visible-strategy-return')).toHaveTextContent('19.17%');
     fireEvent.click(screen.getByRole('button', { name: '1Y' }));
@@ -369,4 +382,25 @@ describe("PerformanceCharts benchmark infrastructure", () => {
     expect(screen.getByTestId('visible-strategy-return')).toHaveTextContent('43.00%');
   });
 
+  it("syncs crosshair between equity, drawdown, and capital-use charts and toggles legend visibility", () => {
+    render(
+      <PerformanceCharts report={[
+        { date: "2026-01-01", account: 100, bench_qqq: 100, value: 80, turnover: 0.1 },
+        { date: "2026-01-02", account: 90, bench_qqq: 95, value: 70, turnover: 0.2 },
+      ]} />,
+    );
+    const [equityChart, drawdownChart, capitalChart] = harness.current!.charts;
+    act(() => equityChart.emitCrosshair({ time: "2026-01-02", point: { x: 80, y: 50 } }));
+    expect(drawdownChart.setCrosshairPosition).toHaveBeenCalledWith(expect.closeTo(-0.1, 6), "2026-01-02", drawdownChart.series[0]);
+    expect(capitalChart.setCrosshairPosition).toHaveBeenCalled();
+
+    const strategyToggle = screen.getByRole("button", { name: "Alpha Engine" });
+    expect(strategyToggle).toHaveAttribute("aria-pressed", "true");
+    const fitCallsBefore = equityChart.timeScale().fitContent.mock.calls.length;
+    fireEvent.click(strategyToggle);
+    expect(strategyToggle).toHaveAttribute("aria-pressed", "false");
+    expect(equityChart.series[0].options.visible).toBe(false);
+    // Toggling legend visibility preserves user zoom/pan without calling fitContent again.
+    expect(equityChart.timeScale().fitContent).toHaveBeenCalledTimes(fitCallsBefore);
+  });
 });

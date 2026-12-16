@@ -52,19 +52,7 @@
     }
   ],
   "legacy_zones": [],
-  "external_protocols": [
-    {
-      "id": "mcp_json_rpc",
-      "owner": "src/api/mcp_server.py",
-      "classification": "non_web_external_protocol",
-      "justification": "MCP exposes explicit JSON-RPC research tools and is not used by the browser product.",
-      "constraints": [
-        "must not host HTTP routes or static assets",
-        "must not become a frontend execution dependency",
-        "may retain transitive Web-framework packages only when required by the MCP distribution"
-      ]
-    }
-  ],
+  "external_protocols": [],
   "prohibited_markers": [
     "connected_research",
     "api_server.py",

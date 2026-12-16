@@ -194,11 +194,13 @@ def test_adapter_refuses_other_symbols_and_cn_market() -> None:
         )
 
 
-def test_provider_selection_pins_vix_to_cboe_only() -> None:
+def test_provider_selection_pins_vix_to_cboe_only(monkeypatch) -> None:
+    monkeypatch.delenv("APCA_API_KEY_ID", raising=False)
+    monkeypatch.delenv("APCA_API_SECRET_KEY", raising=False)
     us = build_hardened_router("us")
     assert us.providers_for_request("us", "VIX") == ["cboe_public"]
     assert us.providers_for_request("us", "SPX") == ["yfinance"]
-    assert us.providers_for_request("us", "QQQ") == ["yfinance"]
+    assert us.providers_for_request("us", "QQQ") == ["yfinance", "stooq"]
     assert "cboe_public" not in us.providers_for_market("us")
 
     cn = build_hardened_router("cn")

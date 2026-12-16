@@ -13,6 +13,7 @@ import yaml
 
 from scripts.check_ci_governance import (
     archive_reference_violations,
+    build_inventory,
     classify,
     inspect_dead_modules,
     inspect_research_assets,
@@ -36,7 +37,7 @@ def policy_checkout(tmp_path: Path) -> Path:
     # Cone mode retains all tracked root files, including future root lockfiles.
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8")
     for relative in tracked.split("\0"):
-        if relative and "/" not in relative:
+        if relative and "/" not in relative and (ROOT / relative).is_file():
             shutil.copyfile(ROOT / relative, root / relative)
     assert not (root / "data").exists()
     return root
@@ -205,3 +206,25 @@ def test_dead_module_docs_only_reference_is_not_life(tmp_path: Path) -> None:
     dead = inspect_dead_modules(tmp_path)
 
     assert "lonely_module" in dead["unreferenced"]
+
+
+def test_dangling_workflow_run_target_is_a_governance_violation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    wf_dir = tmp_path / ".github" / "workflows"
+    wf_dir.mkdir(parents=True)
+    policy = tmp_path / ".github" / "ci-policy.json"
+    policy.write_text(
+        json.dumps({"required_pr_workflows": [], "release_workflows": [], "advisory_workflows": []}),
+        encoding="utf-8",
+    )
+    (wf_dir / "consumer.yml").write_text(
+        "name: Consumer\non:\n  workflow_run:\n    workflows: ['Retired Producer']\n    types: [completed]\njobs: {}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("scripts.check_ci_governance.WORKFLOW_ROOT", wf_dir)
+    monkeypatch.setattr("scripts.check_ci_governance.POLICY_PATH", policy)
+
+    _, violations = build_inventory()
+
+    assert any("unknown workflow 'Retired Producer'" in item for item in violations)

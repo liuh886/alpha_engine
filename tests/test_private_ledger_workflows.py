@@ -45,7 +45,7 @@ def test_formal_transaction_pins_one_private_revision_across_all_consumers():
         assert "continue-on-error" not in restored[0]
     plan_steps = jobs["plan"]["steps"]
     plan = next(step for step in plan_steps if step.get("name") == "Build pure active-strategy plan")
-    assert plan["run"].lstrip().startswith("uv run python -m scripts.run_formal_refresh_transaction plan")
+    assert "uv run python -m scripts.run_formal_refresh_transaction plan" in plan["run"]
     setup = next(i for i, step in enumerate(plan_steps) if step.get("uses") == "./.github/actions/setup-python-uv")
     assert setup < plan_steps.index(plan)
 

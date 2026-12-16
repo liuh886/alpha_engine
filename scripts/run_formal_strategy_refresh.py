@@ -21,7 +21,13 @@ from src.artifacts.formal_preview_builder import (
     build_preview_bundle,
     project_provisional_mtm_preview,
 )
-from src.artifacts.formal_refresh import load_object, sha256, write_object
+from src.artifacts.formal_refresh import (
+    ContractFormalLifecycle,
+    load_contract_formal_lifecycle,
+    load_object,
+    sha256,
+    write_object,
+)
 from src.artifacts.model_run_bundle_v2 import validate_catalog
 from src.artifacts.model_run_exporter import update_catalog
 from src.governance.active_strategy_catalog import load_active_strategy_catalog
@@ -118,7 +124,7 @@ def _task(plan_path: Path, strategy_id: str) -> dict[str, Any]:
 
 
 def _base_receipt(task: Mapping[str, Any]) -> dict[str, Any]:
-    return {
+    receipt: dict[str, Any] = {
         "schema_version": RECEIPT_SCHEMA,
         "strategy_id": task["strategy_id"],
         "model_family_id": task["model_family_id"],
@@ -135,6 +141,31 @@ def _base_receipt(task: Mapping[str, Any]) -> dict[str, Any]:
         "research_only": True,
         "trade_ready": False,
     }
+    for field in (
+        "formal_lifecycle_status",
+        "contract_frozen",
+        "contract_frozen_through",
+    ):
+        if field in task:
+            receipt[field] = task[field]
+    return receipt
+
+
+def _task_contract_lifecycle(root: Path, task: Mapping[str, Any]) -> ContractFormalLifecycle:
+    strategy_id = str(task["strategy_id"])
+    catalog_path = root / "configs/strategies/registry.json"
+    catalog = (
+        load_active_strategy_catalog(catalog_path)
+        if catalog_path.is_file()
+        else load_active_strategy_catalog()
+    )
+    strategy = catalog.by_strategy_id.get(strategy_id)
+    if strategy is None:
+        raise StrategyRefreshBlocked("runtime_blocked", f"strategy is not active: {strategy_id}")
+    contract_path = root / strategy.model_contract
+    if contract_path.is_file():
+        return load_contract_formal_lifecycle(strategy.model_contract, repository_root=root)
+    return load_contract_formal_lifecycle(strategy.model_contract)
 
 
 def _preview_record(root: Path, model_id: str) -> Mapping[str, Any] | None:
@@ -693,6 +724,17 @@ def execute_strategy(
     result_root: Path,
     generated_at: str,
 ) -> dict[str, Any]:
+    lifecycle = _task_contract_lifecycle(root, task)
+    if lifecycle.contract_frozen:
+        return {
+            **_base_receipt(task),
+            "execution_status": "contract_frozen_retained",
+            "formal_lifecycle_status": lifecycle.lifecycle_status,
+            "contract_frozen": True,
+            "contract_frozen_through": lifecycle.contract_frozen_through,
+            "replay_verdict": "skipped_contract_frozen",
+        }
+
     if not bool(task.get("formal_refresh_required")) and not bool(
         task.get("mtm_refresh_required")
     ):

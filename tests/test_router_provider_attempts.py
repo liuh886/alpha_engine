@@ -299,3 +299,60 @@ def test_cutoff_aware_retry_attempts_reach_publication_without_identity_churn(ma
     )
     record["attempts"] = attempts
     assert build_selected_pool_price_publication_manifest(source) == expected
+
+
+def test_router_memoizes_complete_responses_and_never_caches_incomplete_or_failed() -> None:
+    now = [10.0]
+
+    def fake_monotonic() -> float:
+        return now[0]
+
+    adapter = DatedAdapter("yfinance", ("2026-11-19",))
+    router = MarketDataRouter(
+        adapters=[adapter],
+        policy={"us": ["yfinance"]},
+        cache_ttl_seconds=60.0,
+        monotonic=fake_monotonic,
+    )
+
+    # Lagging response for prefer_complete_end=True is NOT cached -> retries hit upstream.
+    first = router.fetch_daily_bars(
+        symbol="AAPL", market="us", start="2026-11-19", end="2026-11-20", prefer_complete_end=True
+    )
+    assert first.ok
+    assert adapter.calls == 1
+
+    adapter.dates = ("2026-11-19", "2026-11-20")
+    second = router.fetch_daily_bars(
+        symbol="AAPL", market="us", start="2026-11-19", end="2026-11-20", prefer_complete_end=True
+    )
+    assert second.ok
+    assert adapter.calls == 2
+
+    # Complete response IS memoized within TTL, and callers receive defensive copies.
+    assert second.result is not None
+    original_close = float(second.result.df["close"].iloc[0])
+    second.result.df.loc[0, "close"] = 999999.0
+
+    third = router.fetch_daily_bars(
+        symbol="AAPL", market="us", start="2026-11-19", end="2026-11-20", prefer_complete_end=True
+    )
+    assert third.ok and third.result is not None
+    assert adapter.calls == 2
+    assert float(third.result.df["close"].iloc[0]) == original_close
+    third.result.df.loc[0, "close"] = 888888.0
+
+    third_again = router.fetch_daily_bars(
+        symbol="AAPL", market="us", start="2026-11-19", end="2026-11-20", prefer_complete_end=True
+    )
+    assert third_again.ok and third_again.result is not None
+    assert adapter.calls == 2
+    assert float(third_again.result.df["close"].iloc[0]) == original_close
+
+    # After TTL expires, upstream is queried again.
+    now[0] += 61.0
+    fourth = router.fetch_daily_bars(
+        symbol="AAPL", market="us", start="2026-11-19", end="2026-11-20", prefer_complete_end=True
+    )
+    assert fourth.ok
+    assert adapter.calls == 3

@@ -41,6 +41,14 @@ def test_release_triggers_and_serializes_all_canonical_sources() -> None:
     triggers = _triggers(content)
 
     assert triggers["push"]["branches"] == ["main"]
+    push_paths = set(triggers["push"].get("paths", []))
+    assert {
+        ".github/workflows/strategy-operations-release.yml",
+        "configs/strategies/registry.json",
+        "data/research/formal_model_runs/**",
+        "data/research/strategy_signal_ledgers/**",
+        "src/artifacts/strategy_operations*.py",
+    } <= push_paths
     assert triggers["workflow_run"] == {
         "workflows": [
             "QQQ Rotation v4.3 Signal Alert",
@@ -52,7 +60,7 @@ def test_release_triggers_and_serializes_all_canonical_sources() -> None:
     assert triggers["repository_dispatch"] == {
         "types": ["strategy_operations_publication"]
     }
-    assert triggers["schedule"] == [{"cron": "0 */6 * * *"}]
+    assert triggers["schedule"] == [{"cron": "0 2,14 * * *"}]
     assert triggers["workflow_dispatch"]["inputs"]["force"] == {
         "description": "Force publication bypassing cache receipt",
         "type": "boolean",
@@ -173,6 +181,21 @@ def test_byd_terminates_deep_workflow_chain_with_repository_dispatch() -> None:
     assert release_triggers["repository_dispatch"]["types"] == [
         "strategy_operations_publication"
     ]
+
+    # BYD prospective stages are consolidated into one sequential multi-job workflow.
+    byd_triggers = _triggers(content)
+    assert byd_triggers["workflow_run"]["workflows"] == [
+        "BYD Prospective Shadow Ledger",
+        "Reviewed Formal Backtest Refresh",
+    ]
+    prospective = yaml.safe_load(
+        (ROOT / ".github/workflows/byd-prospective-shadow.yml").read_text(encoding="utf-8")
+    )
+    assert prospective["concurrency"]["cancel-in-progress"] is False
+    jobs = prospective["jobs"]
+    assert jobs["shadow"]["needs"] == "contract-tests"
+    assert jobs["etf-515180"]["needs"] == "shadow"
+    assert jobs["v1-3"]["needs"] == "etf-515180"
 
 
 def test_cn27_publishes_sealed_observations_through_existing_dispatch() -> None:

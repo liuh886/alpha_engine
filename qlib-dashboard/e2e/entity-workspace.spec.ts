@@ -330,3 +330,33 @@ test('an unpublished VIX series keeps the strategy pane unavailable without a su
   await expect(page.getByTestId('strategy-vix-sma-toggle')).toBeDisabled();
   expect(errors).toEqual([]);
 });
+
+test('strategy chart period selection stays synchronized with the formal evidence review and renders the portfolio turnover timeline', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/#/strategies/qqqi_qqq_tqqq_v4_3');
+
+  const hero = page.getByTestId('strategy-chart-hero');
+  const equity = page.getByTestId('equity-curve-container');
+  await expect(hero).toBeVisible();
+  await expect(equity).toBeVisible();
+  await expect(equity).toHaveAttribute('data-range', 'all');
+
+  // Changing horizon in the top hero updates the formal PerformanceCharts below.
+  const heroHorizons = hero.getByRole('group', { name: 'Chart horizon' });
+  await heroHorizons.getByRole('button', { name: '3M', exact: true }).click();
+  await expect(equity).toHaveAttribute('data-range', '3m');
+
+  // Changing period in PerformanceCharts updates the top hero in reverse.
+  await equity.getByRole('button', { name: '1M', exact: true }).click();
+  await expect(heroHorizons.getByRole('button', { name: '1M', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(equity).toHaveAttribute('data-range', '1m');
+
+  // Opening Portfolio renders the Lightweight Charts rebalance turnover histogram cleanly.
+  await page.getByRole('tab', { name: 'Portfolio', exact: true }).click();
+  const turnoverChart = page.getByTestId('turnover-chart');
+  await expect(turnoverChart).toBeVisible();
+  await expect(turnoverChart).toHaveAttribute('data-event-count', /^[1-9]\d*$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(2);
+  expect(errors).toEqual([]);
+});

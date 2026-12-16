@@ -24,6 +24,8 @@ from src.governance.active_strategy_catalog import (
 
 SCHEMA_VERSION = "1.0.0"
 STATES = {"current", "delayed", "blocked", "inconsistent", "not_applicable"}
+MODEL_DATA_STATES = STATES | {"scoped_blocked"}
+MAX_REPORTED_MISSING_SYMBOLS = 20
 HEALTH_PRECEDENCE = {
     "not_applicable": 0,
     "current": 1,
@@ -188,6 +190,132 @@ def _model_data_summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     return summary
 
 
+def _optional_object_list(path: Path) -> list[dict[str, Any]] | None:
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemHealthError(f"invalid health detail input: {path}") from exc
+    if not isinstance(payload, list) or any(not isinstance(row, Mapping) for row in payload):
+        raise SystemHealthError(f"health detail input must be a list of objects: {path}")
+    return [dict(row) for row in payload]
+
+
+def _component_blocker_reasons(row: Mapping[str, Any]) -> list[str]:
+    reasons: list[str] = []
+    details = row.get("details")
+    if isinstance(details, Mapping):
+        promotion_blocker = details.get("promotion_blocker")
+        if isinstance(promotion_blocker, str) and promotion_blocker.strip():
+            reasons.append(promotion_blocker.strip())
+        status_counts = details.get("status_counts")
+        if isinstance(status_counts, Mapping):
+            for key in ("conflict", "identity_missing", "provider_missing", "partial"):
+                count = status_counts.get(key)
+                if type(count) is int and count > 0:
+                    reasons.append(f"{key}:{count}")
+    for field, label in (
+        ("missing_symbols", "missing_symbols"),
+        ("invalid_symbols", "invalid_symbols"),
+        ("quarantined_symbols", "quarantined_symbols"),
+    ):
+        symbols = row.get(field)
+        if isinstance(symbols, list) and symbols:
+            reasons.append(f"{label}:{len(symbols)}")
+    status = str(row.get("status") or "").strip().lower()
+    if status in {"blocked", "not_provided"} and not reasons:
+        reasons.append(f"status:{status}")
+    return list(dict.fromkeys(reasons))
+
+
+def _project_model_data_components(
+    raw_components: Sequence[Mapping[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    if not raw_components:
+        return []
+    projected: list[dict[str, Any]] = []
+    for row in raw_components:
+        component_id = str(row.get("component_id") or "").strip()
+        if not component_id:
+            raise SystemHealthError("model-data component entry is missing component_id")
+        raw_missing = row.get("missing_symbols", [])
+        if not isinstance(raw_missing, list):
+            raise SystemHealthError(
+                f"model-data component missing_symbols is invalid: {component_id}"
+            )
+        missing_symbols = sorted(
+            {str(symbol).strip() for symbol in raw_missing if str(symbol).strip()}
+        )[:MAX_REPORTED_MISSING_SYMBOLS]
+        ready_symbols = row.get("ready_symbol_count", 0)
+        total_symbols = row.get("expected_symbol_count", 0)
+        if type(ready_symbols) is not int or ready_symbols < 0:
+            raise SystemHealthError(
+                f"model-data component ready_symbol_count is invalid: {component_id}"
+            )
+        if type(total_symbols) is not int or total_symbols < 0:
+            raise SystemHealthError(
+                f"model-data component expected_symbol_count is invalid: {component_id}"
+            )
+        projected.append(
+            {
+                "component_id": component_id,
+                "market": str(row.get("market") or "").strip().lower(),
+                "kind": str(row.get("component_kind") or "").strip(),
+                "status": str(row.get("status") or "").strip().lower(),
+                "evidence_cutoff": _date(row.get("evidence_cutoff")),
+                "ready_symbols": ready_symbols,
+                "total_symbols": total_symbols,
+                "missing_symbols": missing_symbols,
+                "blocker_reasons": _component_blocker_reasons(row),
+            }
+        )
+    projected.sort(key=lambda item: item["component_id"])
+    return projected
+
+
+def _project_model_data_profiles(
+    raw_profiles: Sequence[Mapping[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    if not raw_profiles:
+        return []
+    projected: list[dict[str, Any]] = []
+    for row in raw_profiles:
+        profile_id = str(row.get("profile_id") or "").strip()
+        if not profile_id:
+            raise SystemHealthError("model-data profile entry is missing profile_id")
+        raw_blockers = row.get("failed_gates", [])
+        if not isinstance(raw_blockers, list) or any(
+            not isinstance(item, str) for item in raw_blockers
+        ):
+            raise SystemHealthError(
+                f"model-data profile failed_gates is invalid: {profile_id}"
+            )
+        projected.append(
+            {
+                "profile_id": profile_id,
+                "market": str(row.get("market") or "").strip().lower(),
+                "pool_id": str(row.get("candidate_pool_id") or "").strip(),
+                "status": str(row.get("status") or "").strip().lower(),
+                "blockers": [item for item in raw_blockers if item],
+            }
+        )
+    projected.sort(key=lambda item: item["profile_id"])
+    return projected
+
+
+def _model_data_health_state(
+    summary: Mapping[str, Any],
+) -> tuple[str, list[str], list[str], list[str]]:
+    ready_profiles = sorted(str(value) for value in summary["ready_training_profiles"])
+    blocked_profiles = sorted(str(value) for value in summary["blocked_training_profiles"])
+    if summary["blocked_component_count"] > 0 or not ready_profiles:
+        return "blocked", ready_profiles, blocked_profiles, []
+    if summary["partial_component_count"] == 0 and not blocked_profiles:
+        return "current", ready_profiles, blocked_profiles, []
+    return "scoped_blocked", ready_profiles, blocked_profiles, list(blocked_profiles)
+
+
 def build_system_health(
     *,
     repository_root: Path,
@@ -242,12 +370,18 @@ def build_system_health(
         raise SystemHealthError("formal provider-resolved market cutoffs are missing")
     model_data_cutoff = _date(model_data.get("evidence_cutoff"))
     model_data_summary = _model_data_summary(model_data)
-    model_data_state = (
-        "current"
-        if model_data_summary["blocked_component_count"] == 0
-        and model_data_summary["partial_component_count"] == 0
-        and not model_data_summary["blocked_training_profiles"]
-        else "blocked"
+    (
+        model_data_state,
+        ready_training_profiles,
+        blocked_training_profiles,
+        scoped_blocked_training_profiles,
+    ) = _model_data_health_state(model_data_summary)
+    model_data_dir = model_data_readiness.resolve().parent
+    model_data_components = _project_model_data_components(
+        _optional_object_list(model_data_dir / "data-components.json")
+    )
+    model_data_profiles = _project_model_data_profiles(
+        _optional_object_list(model_data_dir / "training-profiles.json")
     )
 
     expected_market_candidates: dict[str, list[str | None]] = {}
@@ -411,13 +545,17 @@ def build_system_health(
                 "ready_component_count": model_data_summary["ready_component_count"],
                 "partial_component_count": model_data_summary["partial_component_count"],
                 "blocked_component_count": model_data_summary["blocked_component_count"],
-                "ready_training_profile_count": len(
-                    model_data_summary["ready_training_profiles"]
-                ),
-                "blocked_training_profile_count": len(
-                    model_data_summary["blocked_training_profiles"]
+                "ready_training_profile_count": len(ready_training_profiles),
+                "blocked_training_profile_count": len(blocked_training_profiles),
+                "scoped_blocked_training_profile_count": len(
+                    scoped_blocked_training_profiles
                 ),
             },
+            "ready_training_profiles": ready_training_profiles,
+            "blocked_training_profiles": blocked_training_profiles,
+            "scoped_blocked_training_profiles": scoped_blocked_training_profiles,
+            "components": model_data_components,
+            "profiles": model_data_profiles,
         },
         "research_only": True,
         "trade_ready": False,
@@ -434,11 +572,33 @@ def validate_system_health(payload: Mapping[str, Any]) -> None:
     model_data = payload.get("model_data")
     if (
         not isinstance(model_data, Mapping)
-        or model_data.get("state") not in STATES
+        or model_data.get("state") not in MODEL_DATA_STATES
         or model_data.get("scope") != "research_training_profiles"
         or not isinstance(model_data.get("summary"), Mapping)
     ):
         raise SystemHealthError("system health model-data scope is invalid")
+    for list_field in (
+        "ready_training_profiles",
+        "blocked_training_profiles",
+        "scoped_blocked_training_profiles",
+    ):
+        if list_field in model_data:
+            values = model_data[list_field]
+            if not isinstance(values, list) or any(
+                not isinstance(item, str) or not item for item in values
+            ):
+                raise SystemHealthError(
+                    f"system health model-data {list_field} is invalid"
+                )
+    for detail_field in ("components", "profiles"):
+        if detail_field in model_data:
+            rows = model_data[detail_field]
+            if not isinstance(rows, list) or any(
+                not isinstance(item, Mapping) for item in rows
+            ):
+                raise SystemHealthError(
+                    f"system health model-data {detail_field} is invalid"
+                )
     markets = payload.get("markets")
     strategies = payload.get("strategies")
     if not isinstance(markets, list) or not markets:

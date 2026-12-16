@@ -155,6 +155,82 @@ function hsla(raw: string, alpha: number, fallback: string): string {
   return `hsla(${parts[0]}, ${parts[1]}, ${parts[2]}, ${alpha})`;
 }
 
+const TOKEN_FALLBACKS: Readonly<Record<'light' | 'dark', Readonly<Record<string, string>>>> = {
+  light: {
+    primary: '221 83% 48%',
+    positive: '152 62% 28%',
+    negative: '0 68% 43%',
+    warning: '30 90% 30%',
+    info: '255 62% 48%',
+    'muted-foreground': '220 10% 38%',
+    border: '220 16% 87%',
+    card: '0 0% 100%',
+    'chart-1': '210 90% 40%',
+    'chart-2': '173 85% 27%',
+    'chart-3': '38 95% 37%',
+    'chart-4': '22 88% 46%',
+    'chart-5': '329 55% 48%',
+    'chart-6': '199 75% 38%',
+    'chart-grid': '220 16% 90%',
+    'chart-axis': '220 9% 42%',
+    'indicator-1': '171 60% 40%',
+    'indicator-2': '238 80% 51%',
+    'indicator-3': '295 55% 36%',
+    'indicator-4': '290 61% 61%',
+    'entity-1': '275 95% 52%',
+    'entity-2': '205 95% 52%',
+    'entity-3': '325 95% 64%',
+    'entity-4': '75 95% 32%',
+  },
+  dark: {
+    primary: '215 88% 67%',
+    positive: '152 52% 58%',
+    negative: '0 78% 68%',
+    warning: '38 92% 62%',
+    info: '255 78% 76%',
+    'muted-foreground': '218 13% 68%',
+    border: '222 17% 19%',
+    card: '224 22% 10%',
+    'chart-1': '236 74% 67%',
+    'chart-2': '172 55% 50%',
+    'chart-3': '66 75% 35%',
+    'chart-4': '15 89% 41%',
+    'chart-5': '329 86% 60%',
+    'chart-6': '194 74% 43%',
+    'chart-grid': '220 14% 17%',
+    'chart-axis': '217 12% 66%',
+    'indicator-1': '307 86% 53%',
+    'indicator-2': '146 59% 43%',
+    'indicator-3': '39 69% 38%',
+    'indicator-4': '341 52% 56%',
+    'entity-1': '275 95% 50%',
+    'entity-2': '205 95% 38%',
+    'entity-3': '325 80% 42%',
+    'entity-4': '75 70% 26%',
+  },
+};
+
+export function isDarkTheme(): boolean {
+  return typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+}
+
+/**
+ * Resolve a semantic CSS custom property (e.g. `chart-1`, `primary`, `indicator-3`)
+ * into a concrete canvas-safe `hsl(...)` or `hsla(...)` color string.
+ */
+export function resolveCssTokenColor(tokenName: string, isDark: boolean, alpha?: number): string {
+  const mode = isDark ? 'dark' : 'light';
+  const fallbackRaw = TOKEN_FALLBACKS[mode][tokenName] ?? TOKEN_FALLBACKS[mode]['chart-1'];
+  const raw = token(tokenName) || fallbackRaw;
+  if (typeof alpha === 'number') {
+    const fallbackParts = fallbackRaw.split(/\s+/);
+    const fallbackHsla = `hsla(${fallbackParts[0]}, ${fallbackParts[1]}, ${fallbackParts[2]}, ${alpha})`;
+    return hsla(raw, alpha, fallbackHsla);
+  }
+  const fallbackHsl = `hsl(${fallbackRaw.split(/\s+/).join(', ')})`;
+  return hsl(raw, fallbackHsl);
+}
+
 export function chartTheme(isDark: boolean): ChartTheme {
   const mode = isDark ? 'dark' : 'light';
   const modelFallbacks = MODEL_SERIES_FALLBACKS[mode];

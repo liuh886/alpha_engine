@@ -10,6 +10,10 @@ from typing import Any, Mapping
 import pandas as pd
 
 from src.data.fundamentals.event_store import FundamentalEvent, normalize_event_record
+from src.data.provider_timeout import (
+    DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    bounded_requests_timeout,
+)
 
 CST = timezone(timedelta(hours=8))
 _YEAR = re.compile(r"(20\d{2})")
@@ -212,6 +216,8 @@ def sina_statement_to_events(
 class AsharePublicFinancialClient:
     """Credential-free AKShare transport over distinct Sina and CNINFO sources."""
 
+    request_timeout_seconds: float = DEFAULT_REQUEST_TIMEOUT_SECONDS
+
     def _akshare(self) -> Any:
         try:
             import akshare as ak
@@ -221,9 +227,10 @@ class AsharePublicFinancialClient:
 
     def fetch_statement(self, *, symbol: str, exchange: str, statement: str) -> pd.DataFrame:
         prefix = "sh" if exchange.upper() in {"SSE", "SHSE"} else "sz"
-        return self._akshare().stock_financial_report_sina(
-            stock=f"{prefix}{symbol}", symbol=statement
-        )
+        with bounded_requests_timeout(self.request_timeout_seconds):
+            return self._akshare().stock_financial_report_sina(
+                stock=f"{prefix}{symbol}", symbol=statement
+            )
 
     def fetch_disclosures(
         self,
@@ -234,25 +241,26 @@ class AsharePublicFinancialClient:
     ) -> pd.DataFrame:
         frames: list[pd.DataFrame] = []
         ak = self._akshare()
-        for category in ("年报", "半年报", "一季报", "三季报"):
-            try:
-                frame = ak.stock_zh_a_disclosure_report_cninfo(
-                    symbol=symbol,
-                    market="沪深京",
-                    category=category,
-                    start_date=start_date,
-                    end_date=end_date,
-                )
-            except KeyError as exc:
-                from src.data.company_events.ashare_primary_announcements import (
-                    is_expected_empty_cninfo_error,
-                )
-                # A new listing may have a half-year report but no annual report.
-                # Reuse the existing narrow upstream no-result classifier; other
-                # schema/identity/transport failures must still propagate.
-                if is_expected_empty_cninfo_error(exc):
-                    continue
-                raise
-            if frame is not None and not frame.empty:
-                frames.append(frame)
+        with bounded_requests_timeout(self.request_timeout_seconds):
+            for category in ("年报", "半年报", "一季报", "三季报"):
+                try:
+                    frame = ak.stock_zh_a_disclosure_report_cninfo(
+                        symbol=symbol,
+                        market="沪深京",
+                        category=category,
+                        start_date=start_date,
+                        end_date=end_date,
+                    )
+                except KeyError as exc:
+                    from src.data.company_events.ashare_primary_announcements import (
+                        is_expected_empty_cninfo_error,
+                    )
+                    # A new listing may have a half-year report but no annual report.
+                    # Reuse the existing narrow upstream no-result classifier; other
+                    # schema/identity/transport failures must still propagate.
+                    if is_expected_empty_cninfo_error(exc):
+                        continue
+                    raise
+                if frame is not None and not frame.empty:
+                    frames.append(frame)
         return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()

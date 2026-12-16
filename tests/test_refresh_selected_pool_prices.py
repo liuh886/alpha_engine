@@ -1134,3 +1134,227 @@ def test_stale_diagnostics_prints_one_line_per_stale_symbol(capsys) -> None:
     assert "providers_tried=efinance rounds=1,2,3" in out
     assert "600900" not in out
     assert "symbol=600000 action=fetch_failed" in out
+
+
+def test_us_stooq_fallback_appends_only_beyond_cutoff_and_preserves_overlap(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Primary yfinance fails on a US symbol -> Stooq fallback appends strictly t > T_cutoff."""
+
+    from src.data.adapters.base import DataFetchError
+    from src.data.adapters.stooq_adapter import StooqAdapter
+    from src.data.provider_retry import RetryPolicy
+    from src.data.router import MarketDataRouter
+
+    _prepare_us_contract(tmp_path, monkeypatch, symbols=("AAPL", "MSFT"))
+    source = tmp_path / "source"
+    governed = _frame(dates=("2021-01-04", "2021-01-05"))
+    for symbol in ("AAPL", "MSFT", "QQQ"):
+        _write_csv(source / f"{symbol}.csv", governed)
+    original_bytes = (source / "AAPL.csv").read_bytes()
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+
+    class YahooFailAapl:
+        name = "yfinance"
+
+        def fetch_daily_bars(self, req):
+            if req.symbol == "AAPL":
+                raise DataFetchError("empty data for AAPL")
+            bars = pd.concat([governed.tail(1), _frame(dates=("2021-01-06",))], ignore_index=True)
+            bars["date"] = pd.to_datetime(bars["date"])
+            return FetchResult("yfinance", req.symbol, req.market, req.start, req.end, bars, req.symbol)
+
+    # Overlap row (2021-01-05) matches governed OHLC & volume exactly; 2021-01-06 is new.
+    overlap_row = governed.loc[governed["date"] == "2021-01-05"].iloc[0]
+    stooq_csv = (
+        "Date,Open,High,Low,Close,Volume\n"
+        f"2021-01-05,{overlap_row['open']},{overlap_row['high']},{overlap_row['low']},{overlap_row['close']},{overlap_row['volume']}\n"
+        "2021-01-06,12.0,13.0,11.5,12.5,150.0\n"
+    ).encode("utf-8")
+
+    stooq = StooqAdapter(
+        fetcher=lambda _url: stooq_csv,
+        min_request_interval_seconds=0.0,
+        retry_policy=RetryPolicy(max_attempts=1, base_delay_seconds=0.0, max_delay_seconds=0.0, jitter_ratio=0.0),
+    )
+    router = MarketDataRouter(
+        adapters=[YahooFailAapl(), stooq],  # type: ignore[list-item]
+        policy={"us": ["yfinance", "stooq"]},
+    )
+
+    output = tmp_path / "output"
+    payload = module.refresh_selected_pool_prices(
+        root=tmp_path,
+        market="us",
+        source_csv_dir=source,
+        output_root=output,
+        start="2021-01-01",
+        cutoff="2021-01-06",
+        router=router,
+        max_rounds=1,
+    )
+
+    assert payload["status"] == "selected_pool_price_refresh_ready"
+    assert payload["all_sources_current"] is True
+    aapl_record = next(rec for rec in payload["records"] if rec["symbol"] == "AAPL")
+    assert aapl_record["provider"] == "stooq"
+    assert aapl_record["provider_symbol"] == "aapl.us"
+    assert aapl_record["source_provenance"]["amount_is_reported"] is False
+
+    merged = pd.read_csv(output / "data/csv_source/AAPL.csv")
+    assert merged["date"].tolist() == ["2021-01-04", "2021-01-05", "2021-01-06"]
+    # Historical overlap rows (t <= 2021-01-05) stay untouched, including governed amount!
+    for col in ("open", "high", "low", "close", "volume", "amount", "factor"):
+        pd.testing.assert_series_equal(
+            governed[col].reset_index(drop=True),
+            merged.iloc[:2][col].reset_index(drop=True),
+            check_exact=True,
+        )
+    # Appended Stooq row never fabricates amount.
+    assert pd.isna(merged.iloc[2]["amount"])
+    assert float(merged.iloc[2]["close"]) == 12.5
+    assert (source / "AAPL.csv").read_bytes() == original_bytes
+
+
+def test_us_stooq_fallback_rejects_mismatched_overlap_price_fail_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fallback with mismatched overlap price (> rel_tol=1e-6) must fail closed."""
+
+    from src.data.adapters.base import DataFetchError
+    from src.data.adapters.stooq_adapter import StooqAdapter
+    from src.data.provider_retry import RetryPolicy
+    from src.data.router import MarketDataRouter
+
+    _prepare_us_contract(tmp_path, monkeypatch, symbols=("AAPL", "MSFT"))
+    source = tmp_path / "source"
+    governed = _frame(dates=("2021-01-04", "2021-01-05"))
+    for symbol in ("AAPL", "MSFT", "QQQ"):
+        _write_csv(source / f"{symbol}.csv", governed)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+
+    class YahooFailAapl:
+        name = "yfinance"
+
+        def fetch_daily_bars(self, req):
+            if req.symbol == "AAPL":
+                raise DataFetchError("empty data for AAPL")
+            bars = pd.concat([governed.tail(1), _frame(dates=("2021-01-06",))], ignore_index=True)
+            bars["date"] = pd.to_datetime(bars["date"])
+            return FetchResult("yfinance", req.symbol, req.market, req.start, req.end, bars, req.symbol)
+
+    # Deliberate price mismatch on overlap date 2021-01-05 (different adjustment basis).
+    overlap_row = governed.loc[governed["date"] == "2021-01-05"].iloc[0]
+    mismatched_csv = (
+        "Date,Open,High,Low,Close,Volume\n"
+        f"2021-01-05,{overlap_row['open'] * 0.9},{overlap_row['high'] * 0.9},{overlap_row['low'] * 0.9},{overlap_row['close'] * 0.9},{overlap_row['volume']}\n"
+        "2021-01-06,12.0,13.0,11.5,12.5,150.0\n"
+    ).encode("utf-8")
+
+    stooq = StooqAdapter(
+        fetcher=lambda _url: mismatched_csv,
+        min_request_interval_seconds=0.0,
+        retry_policy=RetryPolicy(max_attempts=1, base_delay_seconds=0.0, max_delay_seconds=0.0, jitter_ratio=0.0),
+    )
+    router = MarketDataRouter(
+        adapters=[YahooFailAapl(), stooq],  # type: ignore[list-item]
+        policy={"us": ["yfinance", "stooq"]},
+    )
+
+    output = tmp_path / "output"
+    with pytest.raises(RuntimeError, match="refresh failed for symbols: AAPL"):
+        module.refresh_selected_pool_prices(
+            root=tmp_path,
+            market="us",
+            source_csv_dir=source,
+            output_root=output,
+            start="2021-01-01",
+            cutoff="2021-01-06",
+            router=router,
+            max_rounds=1,
+        )
+    manifest = json.loads(
+        (output / "artifacts/selected_pool_price_refresh_manifest.json").read_text(encoding="utf-8")
+    )
+    assert manifest["status"] == "selected_pool_price_refresh_blocked"
+    error = manifest["failures"][0]["error"]
+    assert "cutoff fallback differs from governed overlap" in error
+    assert "provider=stooq; overlap=2021-01-05;" in error
+    assert "mismatched_fields=open,high,low,close" in error
+    assert not (output / "data/csv_source/AAPL.csv").exists()
+
+
+@pytest.mark.parametrize("full_refresh", [True, False])
+def test_us_stooq_fallback_fails_closed_without_incremental_seed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    full_refresh: bool,
+) -> None:
+    """Stooq is incremental tail-only: --full-refresh or missing seed must fail closed."""
+
+    from src.data.adapters.base import DataFetchError
+    from src.data.adapters.stooq_adapter import StooqAdapter
+    from src.data.provider_retry import RetryPolicy
+    from src.data.router import MarketDataRouter
+
+    _prepare_us_contract(tmp_path, monkeypatch, symbols=("AAPL", "MSFT"))
+    source = tmp_path / "source"
+    governed = _frame(dates=("2021-01-04", "2021-01-05"))
+    # For full_refresh=False, AAPL has NO governed seed on disk (missing seed).
+    # For full_refresh=True, AAPL has a seed but --full-refresh attempts full history replacement.
+    if full_refresh:
+        _write_csv(source / "AAPL.csv", governed)
+    _write_csv(source / "MSFT.csv", governed)
+    _write_csv(source / "QQQ.csv", governed)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+
+    class YahooFailAapl:
+        name = "yfinance"
+
+        def fetch_daily_bars(self, req):
+            if req.symbol == "AAPL":
+                raise DataFetchError("empty data for AAPL")
+            bars = _frame(dates=("2021-01-04", "2021-01-05", "2021-01-06"))
+            bars["date"] = pd.to_datetime(bars["date"])
+            return FetchResult("yfinance", req.symbol, req.market, req.start, req.end, bars, req.symbol)
+
+    stooq_csv = (
+        b"Date,Open,High,Low,Close,Volume\n"
+        b"2021-01-04,10.0,11.0,9.0,10.5,100.0\n"
+        b"2021-01-05,11.0,12.0,10.0,11.5,120.0\n"
+        b"2021-01-06,12.0,13.0,11.0,12.5,140.0\n"
+    )
+    stooq = StooqAdapter(
+        fetcher=lambda _url: stooq_csv,
+        min_request_interval_seconds=0.0,
+        retry_policy=RetryPolicy(
+            max_attempts=1, base_delay_seconds=0.0, max_delay_seconds=0.0, jitter_ratio=0.0
+        ),
+    )
+    router = MarketDataRouter(
+        adapters=[YahooFailAapl(), stooq],  # type: ignore[list-item]
+        policy={"us": ["yfinance", "stooq"]},
+    )
+
+    output = tmp_path / "output"
+    with pytest.raises(RuntimeError, match="refresh failed for symbols: AAPL"):
+        module.refresh_selected_pool_prices(
+            root=tmp_path,
+            market="us",
+            source_csv_dir=source,
+            output_root=output,
+            start="2021-01-01",
+            cutoff="2021-01-06",
+            router=router,
+            max_rounds=1,
+            full_refresh=full_refresh,
+        )
+    manifest = json.loads(
+        (output / "artifacts/selected_pool_price_refresh_manifest.json").read_text(encoding="utf-8")
+    )
+    assert manifest["status"] == "selected_pool_price_refresh_blocked"
+    error = manifest["failures"][0]["error"]
+    assert "stooq is an incremental tail-only fallback" in error
+    assert not (output / "data/csv_source/AAPL.csv").exists()

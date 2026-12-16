@@ -692,3 +692,116 @@ def test_bundle_rejects_unbounded_source_receipt(tmp_path: Path) -> None:
             evidence_cutoff="2026-06-18",
             source_receipts=[receipt],
         )
+
+
+def test_us_selected_ohlcv_factors_ready_while_alpha158_stays_blocked(
+    tmp_path: Path,
+) -> None:
+    us_prices = _price_manifest(
+        tmp_path,
+        market="us",
+        pool_id="us_selected_equities_v2",
+        candidate_count=87,
+    )
+    us_actions = _generic_component(
+        tmp_path,
+        component_id="corporate_actions.us_selected_equities_v2",
+        kind="corporate_action_coverage",
+        market="us",
+        pool_id="us_selected_equities_v2",
+        status="ready",
+        expected=87,
+        ready=87,
+    )
+    manifest = build_model_data_bundle(
+        root=Path.cwd(),
+        contract_path=CONTRACT,
+        component_specs=[
+            ComponentSpec(
+                "prices.us_selected_equities_v2",
+                "selected_pool_prices",
+                us_prices,
+                "us",
+            ),
+            ComponentSpec(
+                "corporate_actions.us_selected_equities_v2",
+                "corporate_action_coverage",
+                us_actions,
+                "us",
+            ),
+        ],
+        output_root=tmp_path / "output",
+        evidence_cutoff="2026-06-18",
+    )
+    by_id = {row["profile_id"]: row for row in manifest["training_profiles"]}
+
+    ohlcv = by_id["us_selected_ohlcv_factors_v1"]
+    assert ohlcv["status"] == "ready"
+    assert ohlcv["failed_gates"] == []
+    assert ohlcv["candidate_pool_id"] == "us_selected_equities_v2"
+    assert ohlcv["candidate_count"] == 87
+    boundary = ohlcv["factor_eligibility_boundary"]
+    assert boundary["scope"] == "ohlcv_only"
+    assert boundary["vwap_required"] is False
+    assert boundary["vwap_dependent_factors_excluded"] is True
+    assert "vwap_dependent" in boundary["excluded_factor_families"]
+    assert "reported_turnover_dependent" in boundary["excluded_factor_families"]
+    assert "vwap" not in boundary["allowed_price_fields"]
+    assert boundary["allowed_price_fields"] == ["close", "high", "low", "open", "volume"]
+
+    alpha158 = by_id["us_selected_alpha158_v1"]
+    assert alpha158["status"] == "blocked"
+    assert alpha158["failed_gates"] == [
+        "component:factors.qlib_alpha158.panel.us.v1:required_component_missing"
+    ]
+    assert by_id["us_small_pool_price_plus_fundamentals_v1"]["status"] == "blocked"
+    assert "us_selected_ohlcv_factors_v1" in manifest["summary"]["ready_training_profiles"]
+    assert "us_selected_alpha158_v1" in manifest["summary"]["blocked_training_profiles"]
+
+
+def test_ohlcv_only_boundary_rejects_vwap_inclusion(tmp_path: Path) -> None:
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    contract["profiles"] = {
+        "bad_ohlcv": {
+            "market": "us",
+            "candidate_pool_id": "fixture",
+            "candidate_symbols": ["AAPL", "MSFT"],
+            "references": ["QQQ"],
+            "factor_eligibility_boundary": {
+                "scope": "ohlcv_only",
+                "vwap_required": False,
+                "vwap_dependent_factors_excluded": True,
+                "excluded_factor_families": ["vwap_dependent"],
+                "allowed_price_fields": ["open", "high", "low", "close", "volume", "vwap"],
+            },
+            "required_components": [
+                {
+                    "component_id": "fixture.prices",
+                    "accepted_statuses": ["ready"],
+                    "minimum_coverage_ratio": 1.0,
+                }
+            ],
+        }
+    }
+    contract_path = tmp_path / "contract.yaml"
+    contract_path.write_text(yaml.safe_dump(contract), encoding="utf-8")
+    prices = _generic_component(
+        tmp_path,
+        component_id="fixture.prices",
+        kind="selected_pool_prices",
+        market="us",
+        pool_id="fixture",
+        status="ready",
+        expected=2,
+        ready=2,
+    )
+    with pytest.raises(ModelDataBundleError, match="allows vwap while excluding it"):
+        build_model_data_bundle(
+            root=Path.cwd(),
+            contract_path=contract_path,
+            component_specs=[
+                ComponentSpec("fixture.prices", "selected_pool_prices", prices, "us")
+            ],
+            output_root=tmp_path / "output",
+            evidence_cutoff="2026-06-18",
+        )

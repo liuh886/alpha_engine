@@ -18,7 +18,9 @@ from src.artifacts.formal_publication_delta import (
     classify_publication_delta,
 )
 from src.artifacts.formal_refresh import (
+    ContractFormalLifecycle,
     FormalRefreshError,
+    load_contract_formal_lifecycle,
     load_object,
     market_provider_cutoff,
     next_weekday_refresh_deadline,
@@ -43,6 +45,7 @@ PLAN_SCHEMA = "formal_refresh_plan_v5"
 FAN_IN_SCHEMA = "formal_strategy_fan_in_v2"
 REFRESH_RECEIPT_SCHEMA = "formal_refresh_receipt_v2"
 SUCCESS_STATES = {"current_no_change", "refreshed"}
+FROZEN_RETAINED_STATES = {"contract_frozen_retained"}
 RETAIN_CURRENT_STATES = {
     "data_blocked",
     "invalid_evidence",
@@ -233,11 +236,58 @@ def _ranker_refresh_requirements(
     return settled_refresh_required, mtm_refresh_required
 
 
+def _load_strategy_cutoffs(
+    *readiness_paths: Path | None,
+) -> dict[str, Mapping[str, Any]] | None:
+    merged: dict[str, Mapping[str, Any]] = {}
+    for path in readiness_paths:
+        if path is None or not path.is_file():
+            continue
+        payload = load_object(path)
+        raw = payload.get("strategy_cutoffs")
+        if not isinstance(raw, Mapping):
+            continue
+        for key, entry in raw.items():
+            if isinstance(entry, Mapping):
+                merged[str(key)] = entry
+    return merged or None
+
+
+def _resolve_strategy_target_cutoff(
+    *,
+    strategy_id: str,
+    model_id: str,
+    market_target: str,
+    accepted: str | None,
+    is_ranker: bool,
+    strategy_cutoffs: Mapping[str, Mapping[str, Any]] | None,
+) -> str:
+    """Resolve one strategy's verified target cutoff without leaking unrelated lags."""
+
+    if not strategy_cutoffs:
+        return market_target
+    entry = strategy_cutoffs.get(strategy_id) or strategy_cutoffs.get(model_id)
+    if not isinstance(entry, Mapping):
+        return market_target
+    entry_status = str(entry.get("status") or "").strip().lower()
+    raw_cutoff = entry.get("effective_cutoff")
+    if entry_status == "ready" and raw_cutoff:
+        scoped = _iso_date(raw_cutoff, label=f"{model_id} strategy cutoff")
+        return min(market_target, scoped) if is_ranker else scoped
+    if raw_cutoff:
+        scoped = _iso_date(raw_cutoff, label=f"{model_id} strategy cutoff")
+        return min(market_target, scoped)
+    if accepted is not None:
+        return accepted
+    return market_target
+
+
 def build_task_plan(
     *,
     formal_v2_root: Path,
     cutoffs: Mapping[str, str],
     generated_at: str,
+    strategy_cutoffs: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     active = load_active_strategy_catalog()
     repository = Path.cwd().resolve()
@@ -258,29 +308,70 @@ def build_task_plan(
     ]
     ranker_model_ids = {strategy.model_version_id for strategy in ranker_strategies}
 
+    lifecycles: dict[str, ContractFormalLifecycle] = {
+        strategy.strategy_id: load_contract_formal_lifecycle(
+            strategy.model_contract,
+            repository_root=repository,
+        )
+        for strategy in active.strategies
+    }
     stale_ids: set[str] = set()
     mtm_ids: set[str] = set()
     planned_cutoffs: dict[str, str] = {}
     for strategy in active.strategies:
         model_id = strategy.model_version_id
         record = records.get(model_id)
+        lifecycle = lifecycles[strategy.strategy_id]
         market_target = _iso_date(
             cutoffs[strategy.market], label=f"{strategy.market} target cutoff"
         )
+        if lifecycle.contract_frozen:
+            if record is None:
+                raise FormalRefreshError(
+                    f"contract-frozen model is missing from formal catalog: {model_id}"
+                )
+            try:
+                reader.load(model_id)
+            except FormalBundleReadError as exc:
+                raise FormalRefreshError(str(exc)) from exc
+            # Contract-frozen evidence is retained untouched at its sealed cutoff;
+            # never schedule a refresh or advance its cutoff to market_target.
+            planned_cutoffs[model_id] = _iso_date(
+                record.get("evidence_cutoff"), label=f"{model_id} formal cutoff"
+            )
+            continue
         if record is None:
-            planned_cutoffs[model_id] = market_target
+            strategy_target = _resolve_strategy_target_cutoff(
+                strategy_id=strategy.strategy_id,
+                model_id=model_id,
+                market_target=market_target,
+                accepted=None,
+                is_ranker=model_id in ranker_model_ids,
+                strategy_cutoffs=strategy_cutoffs,
+            )
+            planned_cutoffs[model_id] = strategy_target
             stale_ids.add(model_id)
             continue
         accepted = _iso_date(
             record.get("evidence_cutoff"), label=f"{model_id} formal cutoff"
         )
+        strategy_target = _resolve_strategy_target_cutoff(
+            strategy_id=strategy.strategy_id,
+            model_id=model_id,
+            market_target=market_target,
+            accepted=accepted,
+            is_ranker=model_id in ranker_model_ids,
+            strategy_cutoffs=strategy_cutoffs,
+        )
         # Accepted evidence is immutable. A transient provider regression never
         # asks a model to move backwards and never aborts unrelated strategies.
-        planned_cutoffs[model_id] = max(market_target, accepted)
-        if model_id not in ranker_model_ids and accepted < market_target:
+        planned_cutoffs[model_id] = max(strategy_target, accepted)
+        if model_id not in ranker_model_ids and accepted < strategy_target:
             stale_ids.add(model_id)
 
     for strategy in ranker_strategies:
+        if lifecycles[strategy.strategy_id].contract_frozen:
+            continue
         model_id = strategy.model_version_id
         record = records.get(model_id)
         if record is None:
@@ -319,6 +410,7 @@ def build_task_plan(
     for strategy in active.strategies:
         model_id = strategy.model_version_id
         capability = runtime[strategy.strategy_id].formal_refresh
+        lifecycle = lifecycles[strategy.strategy_id]
         tasks.append(
             {
                 "strategy_id": strategy.strategy_id,
@@ -333,6 +425,9 @@ def build_task_plan(
                 "formal_refresh_capability_status": capability.status,
                 "formal_refresh_adapter_id": capability.adapter_id,
                 "formal_refresh_block_reason": capability.reason,
+                "formal_lifecycle_status": lifecycle.lifecycle_status,
+                "contract_frozen": lifecycle.contract_frozen,
+                "contract_frozen_through": lifecycle.contract_frozen_through,
             }
         )
 
@@ -352,6 +447,12 @@ def build_task_plan(
         for task in tasks
         if not task["formal_refresh_required"] and not task["mtm_refresh_required"]
     ]
+    contract_frozen_strategy_ids = [
+        str(task["strategy_id"]) for task in tasks if task["contract_frozen"]
+    ]
+    contract_frozen_model_ids = [
+        str(task["model_version_id"]) for task in tasks if task["contract_frozen"]
+    ]
 
     return {
         "schema_version": PLAN_SCHEMA,
@@ -362,6 +463,8 @@ def build_task_plan(
         "stale_model_ids": sorted(stale_ids),
         "mtm_refresh_model_ids": sorted(mtm_ids),
         "blocked_model_ids": blocked_ids,
+        "contract_frozen_strategy_ids": contract_frozen_strategy_ids,
+        "contract_frozen_model_ids": contract_frozen_model_ids,
         "refresh_required": bool(stale_ids or mtm_ids),
         "tasks": tasks,
         "execution_task_matrix": execution_tasks,
@@ -403,9 +506,19 @@ def _validate_task_receipt(task: Mapping[str, Any], receipt: Mapping[str, Any]) 
             f"strategy receipt research boundary changed: {task.get('strategy_id')}"
         )
     status = str(receipt.get("execution_status") or "")
-    if status not in SUCCESS_STATES | RETAIN_CURRENT_STATES | FATAL_STATES:
+    if (
+        status
+        not in SUCCESS_STATES
+        | FROZEN_RETAINED_STATES
+        | RETAIN_CURRENT_STATES
+        | FATAL_STATES
+    ):
         raise FormalRefreshError(
             f"unsupported strategy task result: {task.get('strategy_id')}={status or 'missing'}"
+        )
+    if status in FROZEN_RETAINED_STATES and task.get("contract_frozen") is not True:
+        raise FormalRefreshError(
+            f"non-frozen strategy reported {status}: {task.get('strategy_id')}"
         )
     return status
 
@@ -554,6 +667,9 @@ def assemble_strategy_results(
         receipts.append(bound_receipt)
         receipts_by_strategy[strategy_id] = bound_receipt
 
+    contract_frozen: list[str] = [
+        str(task["strategy_id"]) for task in tasks if task.get("contract_frozen") is True
+    ]
     fatal = [
         strategy_id
         for strategy_id in expected_execution
@@ -567,6 +683,7 @@ def assemble_strategy_results(
             "expected_strategy_ids": list(expected),
             "executed_strategy_ids": list(expected_execution),
             "planned_noop_strategy_ids": expected_noop,
+            "contract_frozen_strategy_ids": contract_frozen,
             "fatal_strategy_ids": fatal,
             "publication_contract": "active_preview_bundle_v2",
             "receipts": receipts,
@@ -601,6 +718,9 @@ def assemble_strategy_results(
                 model_id=str(task["model_version_id"]),
             )
             changed.append(strategy_id)
+        elif status in FROZEN_RETAINED_STATES:
+            if strategy_id not in contract_frozen:
+                contract_frozen.append(strategy_id)
         elif status in RETAIN_CURRENT_STATES:
             retained.append(strategy_id)
 
@@ -612,6 +732,7 @@ def assemble_strategy_results(
         "expected_strategy_ids": list(expected),
         "executed_strategy_ids": list(expected_execution),
         "planned_noop_strategy_ids": expected_noop,
+        "contract_frozen_strategy_ids": contract_frozen,
         "changed_strategy_ids": changed,
         "retained_strategy_ids": retained,
         "publication_contract": "active_preview_bundle_v2",
@@ -684,6 +805,9 @@ def finalize_refresh(
         "target_cutoffs": dict(sorted(cutoffs.items())),
         "active_strategy_ids": [row.strategy_id for row in active.strategies],
         "active_model_version_ids": list(active.active_model_version_ids),
+        "contract_frozen_strategy_ids": list(
+            fan_in.get("contract_frozen_strategy_ids") or []
+        ),
         "retained_strategy_ids": list(fan_in.get("retained_strategy_ids") or []),
         "publication_contract": "active_preview_bundle_v2",
         "preview_catalog_sha256": fan_in["preview_catalog_sha256"],
@@ -705,6 +829,8 @@ def main() -> None:
     plan_parser.add_argument("--formal-v2-root", type=Path, required=True)
     plan_parser.add_argument("--us-provider-manifest", type=Path, required=True)
     plan_parser.add_argument("--cn-provider-manifest", type=Path, required=True)
+    plan_parser.add_argument("--us-provider-readiness", type=Path)
+    plan_parser.add_argument("--cn-provider-readiness", type=Path)
     plan_parser.add_argument("--generated-at", required=True)
     plan_parser.add_argument("--output", type=Path, required=True)
     plan_parser.add_argument("--github-output", type=Path)
@@ -750,10 +876,15 @@ def main() -> None:
 
     if args.command == "plan":
         cutoffs = _cutoffs(args.us_provider_manifest, args.cn_provider_manifest)
+        strategy_cutoffs = _load_strategy_cutoffs(
+            args.us_provider_readiness,
+            args.cn_provider_readiness,
+        )
         plan = build_task_plan(
             formal_v2_root=args.formal_v2_root,
             cutoffs=cutoffs,
             generated_at=args.generated_at,
+            strategy_cutoffs=strategy_cutoffs,
         )
         write_object(args.output, plan)
         if args.github_output:

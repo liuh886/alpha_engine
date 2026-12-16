@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import { PositionsTable } from './PositionsTable';
+import { act, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createLightweightChartsHarness } from '@/test/lightweight-charts-harness';
+
+const harness = vi.hoisted(() => ({ current: null as ReturnType<typeof createLightweightChartsHarness> | null }));
 
 vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
@@ -9,19 +10,23 @@ vi.mock('@tanstack/react-virtual', () => ({
     getVirtualItems: () => Array.from({ length: count }, (_, index) => ({ index, size: 52, start: index * 52 })),
   }),
 }));
-vi.mock('recharts', () => ({
-  ResponsiveContainer: ({ children }: { children: ReactNode }) => <>{children}</>,
-  ComposedChart: ({ children, data }: { children: ReactNode; data?: unknown }) => (
-    <div data-testid="turnover-chart" data-points={JSON.stringify(data ?? [])}>{children}</div>
-  ),
-  Bar: ({ children }: { children: ReactNode }) => <>{children}</>,
-  CartesianGrid: () => null,
-  Cell: () => null,
-  ReferenceLine: () => null,
-  Tooltip: () => null,
-  XAxis: () => null,
-  YAxis: () => null,
-}));
+
+vi.mock('lightweight-charts', async () => {
+  const { createLightweightChartsHarness: makeHarness } = await import('@/test/lightweight-charts-harness');
+  const instance = makeHarness();
+  harness.current = instance;
+  return instance.moduleExports;
+});
+
+import { PositionsTable } from './PositionsTable';
+
+beforeEach(() => {
+  harness.current?.reset();
+});
+
+function turnoverBars() {
+  return harness.current!.charts[0]?.series[0]?.data ?? [];
+}
 
 describe('PositionsTable snapshot diagnostics', () => {
   it('shows retained turnover, transaction cost and changes versus the previous snapshot', () => {
@@ -56,6 +61,10 @@ describe('PositionsTable snapshot diagnostics', () => {
     expect(screen.getByText('0.200%')).toBeInTheDocument();
     expect(screen.getByText('DECREASE')).toBeInTheDocument();
     expect(screen.getByText('BUY')).toBeInTheDocument();
+
+    // Clicking the earlier bar jumps the holdings snapshot to that date.
+    act(() => harness.current!.charts[0].emitClick({ time: '2026-01-01', point: { x: 20, y: 20 } }));
+    expect(screen.getByTestId('holdings-snapshot')).toHaveTextContent('2026-01-01 · first retained snapshot');
   });
 
   it('shows the retained Chinese holding name alongside its instrument code', () => {
@@ -85,8 +94,7 @@ describe('PositionsTable snapshot diagnostics', () => {
     );
 
     expect(screen.getByTestId('holdings-snapshot')).toHaveTextContent('50.0%');
-    const chart = JSON.parse(screen.getByTestId('turnover-chart').getAttribute('data-points') || '[]');
-    expect(chart).toContainEqual(expect.objectContaining({ date: '2026-07-30', turnover: 0.5 }));
+    expect(turnoverBars()).toContainEqual(expect.objectContaining({ time: '2026-07-30', value: 0.5 }));
   });
 
   it('keeps provisional MTM separate from the rebalance timeline', () => {
@@ -115,9 +123,9 @@ describe('PositionsTable snapshot diagnostics', () => {
       />,
     );
 
-    const chart = JSON.parse(screen.getByTestId('turnover-chart').getAttribute('data-points') || '[]');
-    expect(chart).not.toContainEqual(expect.objectContaining({ date: '2026-08-12' }));
-    expect(chart).toContainEqual(expect.objectContaining({ date: '2026-07-30', turnover: 0.5 }));
+    const bars = turnoverBars();
+    expect(bars).not.toContainEqual(expect.objectContaining({ time: '2026-08-12' }));
+    expect(bars).toContainEqual(expect.objectContaining({ time: '2026-07-30', value: 0.5 }));
     expect(screen.getByTestId('holdings-snapshot')).toHaveTextContent('2026-07-30');
     expect(screen.getByTestId('holdings-snapshot')).toHaveTextContent('50.0%');
     expect(screen.getByTestId('mtm-observation')).toHaveTextContent('MTM 2026-08-12');

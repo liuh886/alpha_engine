@@ -27,10 +27,12 @@ from scripts.data.refresh_selected_pool_prices import (
 from src.data.adapters.akshare_adapter import AkShareAdapter
 from src.data.adapters.akshare_sina_adapter import AkShareSinaAdapter
 from src.data.adapters.akshare_sina_fund_adapter import AkShareSinaFundAdapter
+from src.data.adapters.alpaca_adapter import AlpacaAdapter
 from src.data.adapters.baostock_adapter import BaoStockAdapter
 from src.data.adapters.base import MarketDataAdapter
 from src.data.adapters.cboe_vix_adapter import CboeVixAdapter
 from src.data.adapters.efinance_adapter import EFinanceAdapter
+from src.data.adapters.stooq_adapter import StooqAdapter
 from src.data.adapters.tushare_adapter import TushareAdapter
 from src.data.adapters.tencent_fqkline_adapter import TencentQfqHistoryAdapter
 from src.data.adapters.yfinance_adapter import YFinanceAdapter
@@ -175,17 +177,35 @@ def build_hardened_router(market: str) -> MarketDataRouter:
         # QQQ/QQQI/TQQQ executable-ETF reference bundle, where professional
         # dual-source reconciliation is a hard contract.
         #
+        # Independent US EOD fallback: optional credentialed Alpaca SIP (when
+        # both APCA_API_KEY_ID and APCA_API_SECRET_KEY are set) followed by
+        # free zero-key Stooq daily CSV so transient single-symbol Yahoo
+        # glitches do not stall daily refreshes or cutoff probes.
+        #
         # VIX is pinned to the governed CBOE public history source. Yahoo is
         # never tried for VIX: its adjusted OHLC envelope failed the governed
         # check, and no volatility ETF may substitute for the index.
+        # SPX (^GSPC) is pinned to Yahoo since equity fallback endpoints do not
+        # serve the S&P 500 index.
         adapters.append(YFinanceAdapter())
-        adapters.append(CboeVixAdapter())
         providers.append("yfinance")
+        alpaca_key = os.getenv("APCA_API_KEY_ID", "").strip()
+        alpaca_secret = os.getenv("APCA_API_SECRET_KEY", "").strip()
+        if alpaca_key and alpaca_secret:
+            adapters.append(
+                AlpacaAdapter(key_id=alpaca_key, secret_key=alpaca_secret, feed="sip")
+            )
+            providers.append("alpaca_sip")
+        adapters.append(StooqAdapter())
+        providers.append("stooq")
+        adapters.append(CboeVixAdapter())
     else:
         raise ValueError(f"unsupported market: {market}")
     policy: dict[str, list[str]] = {market_key: providers}
     if market_key == "us":
         policy["us:VIX"] = ["cboe_public"]
+        policy["us:SPX"] = ["yfinance"]
+        policy["us:^VXN"] = ["yfinance"]
     try:
         from src.governance.auxiliary_derivation import (
             strategy_symbol_vendor_overrides,
@@ -214,6 +234,7 @@ def build_hardened_router(market: str) -> MarketDataRouter:
     return MarketDataRouter(
         adapters=adapters,
         policy=policy,
+        cache_ttl_seconds=300.0 if market_key == "us" else None,
     )
 
 
@@ -399,11 +420,12 @@ def _decorate_manifest(path: Path, router: MarketDataRouter) -> dict[str, Any]:
             "be temporarily IP-blocked; credentialed tushare remains preferred"
             if market == "cn"
             else (
-                "The US selected pool is bulk research evidence from Yahoo; "
-                "credentialed Tiingo is reserved for the separately governed "
-                "QQQ/QQQI/TQQQ professional reference bundle. The real VIX index "
-                "is sourced only from the governed CBOE public history CSV; no "
-                "volatility ETF is a substitute."
+                "The US selected pool is bulk research evidence from Yahoo with "
+                "independent Stooq daily CSV fallback (plus optional credentialed "
+                "Alpaca SIP when configured); credentialed Tiingo is reserved for "
+                "the separately governed QQQ/QQQI/TQQQ professional reference "
+                "bundle. The real VIX index is sourced only from the governed "
+                "CBOE public history CSV; no volatility ETF is a substitute."
             )
         ),
         "formal_auxiliary_boundary": (

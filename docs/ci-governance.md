@@ -49,7 +49,8 @@ The core CI enforces the following drift rules:
 1. every workflow must have a name and trigger;
 2. required PR workflows must listen to pull requests;
 3. required PR workflows cannot contain hard-coded numeric cross-run artifact IDs;
-4. research/evidence workflows that listen to pull requests must use path filters.
+4. research/evidence workflows that listen to pull requests must use path filters;
+5. every `workflow_run` trigger must reference an active workflow name.
 
 Action-major and Node.js modernization are recorded as warnings so old specialized workflows can be upgraded when edited without converting repository-wide runtime migration into unrelated PR noise.
 

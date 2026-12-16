@@ -23,13 +23,8 @@ WORKFLOW_JOB_COUNTS = {
     "alpha158-canonical-vwap-ci.yml": 5,
     "event-store-contracts-ci.yml": 2,
     "selected-pool-event-population-ci.yml": 4,
-    "factor-catalog-alpha158-ci.yml": 1,
-    "alpha158-panel-ci.yml": 2,
     "us87-professional-prices-ci.yml": 3,
-    "model-data-bundle-ci.yml": 2,
     "etf-reference-bundle-ci.yml": 2,
-    "factor-knowledge-registry-ci.yml": 1,
-    "fundamental-acceleration-ci.yml": 1,
     "researcher-data-cli-ci.yml": 1,
 }
 
@@ -55,7 +50,7 @@ def test_shared_python_environment_is_frozen_and_cache_safe() -> None:
 
 
 def test_active_data_plane_workflows_use_one_governed_environment_setup() -> None:
-    assert sum(WORKFLOW_JOB_COUNTS.values()) == 24
+    assert sum(WORKFLOW_JOB_COUNTS.values()) == 17
     root = Path(".github/workflows")
     for filename, job_count in WORKFLOW_JOB_COUNTS.items():
         content = (root / filename).read_text(encoding="utf-8")

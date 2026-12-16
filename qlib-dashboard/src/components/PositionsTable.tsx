@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bar,
-  CartesianGrid,
-  Cell,
-  ComposedChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { format, parseISO } from 'date-fns';
+  HistogramSeries,
+  createChart,
+  type IChartApi,
+  type ISeriesApi,
+  type MouseEventParams,
+  type Time,
+} from 'lightweight-charts';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { chartTheme, isDarkTheme, resolveCssTokenColor } from '@/lib/chart-theme';
+import {
+  applyBaseChartTheme,
+  clampTooltipPosition,
+  createBaseChartOptions,
+  lightweightTimeToDate,
+  observeDocumentTheme,
+} from '@/lib/lightweight-chart-sync';
+import { isPerformanceDate } from '@/lib/performancePeriods';
 import { cn } from '@/lib/utils';
 import type { Position, ReportRow } from '@/lib/types';
 import { SecurityLink } from '@/components/SecurityLink';
@@ -29,7 +34,7 @@ type PositionWithChange = Position & {
   tradeAction: string;
 };
 
-type TurnoverEvent = {
+export type TurnoverEvent = {
   date: string;
   turnover: number;
   holding_end_date?: string;
@@ -57,6 +62,173 @@ function finiteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function TurnoverTimelineChart({
+  events,
+  currentDate,
+  onSelectDate,
+}: {
+  events: TurnoverEvent[];
+  currentDate: string | undefined;
+  onSelectDate: (event: TurnoverEvent) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
+  const [canvasSupported, setCanvasSupported] = useState(true);
+  const [themeTick, setThemeTick] = useState(0);
+  const [hoverState, setHoverState] = useState<{ event: TurnoverEvent; x: number; y: number } | null>(null);
+
+  const validEvents = useMemo(
+    () => events.filter(entry => isPerformanceDate(entry.date) && Number.isFinite(entry.turnover)),
+    [events],
+  );
+  const eventByDate = useMemo(() => new Map(validEvents.map(entry => [entry.date, entry])), [validEvents]);
+  const eventByDateRef = useRef(eventByDate);
+  eventByDateRef.current = eventByDate;
+  const onSelectDateRef = useRef(onSelectDate);
+  onSelectDateRef.current = onSelectDate;
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const dark = isDarkTheme();
+    const theme = chartTheme(dark);
+
+    let chart: IChartApi;
+    try {
+      chart = createChart(container, createBaseChartOptions(theme, {
+        rightPriceScale: {
+          borderVisible: false,
+          scaleMargins: { top: 0.12, bottom: 0 },
+        },
+        localization: {
+          priceFormatter: (value: number) => `${(value * 100).toFixed(0)}%`,
+        },
+      }));
+    } catch {
+      setCanvasSupported(false);
+      return;
+    }
+
+    setCanvasSupported(true);
+    chartRef.current = chart;
+
+    const histogram = chart.addSeries(HistogramSeries, {
+      color: resolveCssTokenColor('primary', dark, 0.35),
+      priceLineVisible: false,
+      lastValueVisible: false,
+      priceFormat: {
+        type: 'custom',
+        formatter: (value: number) => `${(value * 100).toFixed(0)}%`,
+        minMove: 0.001,
+      },
+    });
+    seriesRef.current = histogram;
+
+    const handleCrosshair = (param: MouseEventParams) => {
+      if (!param.point) {
+        setHoverState(null);
+        return;
+      }
+      const date = lightweightTimeToDate(param.time);
+      const entry = date ? eventByDateRef.current.get(date) : undefined;
+      if (!entry) {
+        setHoverState(null);
+        return;
+      }
+      setHoverState({ event: entry, x: param.point.x, y: param.point.y });
+    };
+
+    const handleClick = (param: MouseEventParams) => {
+      const date = lightweightTimeToDate(param.time);
+      const entry = date ? eventByDateRef.current.get(date) : undefined;
+      if (entry) onSelectDateRef.current(entry);
+    };
+
+    chart.subscribeCrosshairMove(handleCrosshair);
+    chart.subscribeClick(handleClick);
+
+    const stopTheme = observeDocumentTheme((_nextDark, nextTheme) => {
+      applyBaseChartTheme(chart, nextTheme);
+      setThemeTick(tick => tick + 1);
+    });
+
+    return () => {
+      stopTheme();
+      chart.unsubscribeCrosshairMove(handleCrosshair);
+      chart.unsubscribeClick(handleClick);
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
+      setHoverState(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    const histogram = seriesRef.current;
+    const chart = chartRef.current;
+    if (!histogram || !chart) return;
+
+    const dark = isDarkTheme();
+    const activeColor = resolveCssTokenColor('primary', dark, 0.9);
+    const mutedColor = resolveCssTokenColor('primary', dark, 0.3);
+
+    histogram.setData(validEvents.map(entry => ({
+      time: entry.date as Time,
+      value: entry.turnover,
+      color: entry.date === currentDate || entry.holding_end_date === currentDate ? activeColor : mutedColor,
+    })));
+  }, [currentDate, themeTick, validEvents]);
+
+  useEffect(() => {
+    if (validEvents.length < 2) return;
+    try {
+      chartRef.current?.timeScale().fitContent();
+    } catch {
+      // Ignore fitContent on degenerate ranges.
+    }
+  }, [validEvents.length, validEvents[0]?.date, validEvents[validEvents.length - 1]?.date]);
+
+  const tooltipPos = useMemo(() => {
+    if (!hoverState) return null;
+    const width = containerRef.current?.clientWidth || 640;
+    const height = containerRef.current?.clientHeight || 200;
+    return clampTooltipPosition(hoverState.x, hoverState.y, width, height, 170, 68);
+  }, [hoverState]);
+
+  return (
+    <div
+      data-testid="turnover-chart"
+      data-event-count={String(validEvents.length)}
+      data-selected-date={currentDate ?? ''}
+      className="relative h-[190px] w-full sm:h-[220px]"
+      onMouseLeave={() => setHoverState(null)}
+    >
+      <div ref={containerRef} className="h-full w-full cursor-pointer" />
+      {!canvasSupported && (
+        <div className="absolute inset-0 flex items-center justify-center rounded-md border bg-card/90 p-4 text-center text-xs text-muted-foreground">
+          Canvas 2D rendering is not available. Use the snapshot date slider below to inspect every rebalance date.
+        </div>
+      )}
+      {hoverState && tooltipPos && (
+        <div
+          className="pointer-events-none absolute z-20 min-w-[140px] rounded-md border bg-popover/95 p-2 text-[10px] text-popover-foreground shadow-card"
+          style={{ left: tooltipPos.left, top: tooltipPos.top }}
+        >
+          <p className="mb-1 border-b pb-0.5 font-semibold tabular-nums">{hoverState.event.date}</p>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-muted-foreground">Turnover</span>
+            <span className="font-mono tabular-nums">{`${(hoverState.event.turnover * 100).toFixed(2)}%`}</span>
+          </div>
+          {(hoverState.event.date === currentDate || hoverState.event.holding_end_date === currentDate) && (
+            <p className="mt-1 text-[9px] font-medium text-primary">Active holdings snapshot</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function PositionsTable({ positions, report, market, model }: { positions: Position[]; report?: ReportRow[]; market?: string; model?: string }) {
@@ -156,12 +328,16 @@ export function PositionsTable({ positions, report, market, model }: { positions
     overscan: 5,
   });
 
-  const handleBarClick = (data: unknown) => {
-    if (!data || typeof data !== 'object') return;
-    const date = (data as Record<string, unknown>).date;
-    if (typeof date !== 'string') return;
-    const index = dates.indexOf(date);
-    if (index !== -1) setSelectedDateIdx(index);
+  const handleBarSelect = (event: TurnoverEvent) => {
+    const directIdx = dates.indexOf(event.date);
+    if (directIdx !== -1) {
+      setSelectedDateIdx(directIdx);
+      return;
+    }
+    if (event.holding_end_date) {
+      const endIdx = dates.indexOf(event.holding_end_date);
+      if (endIdx !== -1) setSelectedDateIdx(endIdx);
+    }
   };
 
   if (!positions.length) return <div className="p-4 text-center text-sm text-muted-foreground">No position data available.</div>;
@@ -184,26 +360,11 @@ export function PositionsTable({ positions, report, market, model }: { positions
           <CardDescription className="text-xs">Bars are rebalance events only. MTM valuation updates are shown separately and never create a holdings snapshot.</CardDescription>
         </CardHeader>
         <CardContent className="pt-4">
-          <div className="h-[190px] sm:h-[220px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={turnoverEvents}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} strokeOpacity={0.1} />
-                <XAxis dataKey="date" tickFormatter={(date) => format(parseISO(date), 'MM/yy')} minTickGap={30} tick={{ fontSize: 9 }} axisLine={false} tickLine={false} />
-                <YAxis tickFormatter={(value) => `${(Number(value) * 100).toFixed(0)}%`} tick={{ fontSize: 9 }} axisLine={false} tickLine={false} width={42} />
-                <Tooltip formatter={(value) => [`${(Number(value) * 100).toFixed(2)}%`, 'Turnover']} contentStyle={{ fontSize: '10px' }} />
-                <Bar dataKey="turnover" onClick={handleBarClick} cursor="pointer" name="Turnover" maxBarSize={10}>
-                  {turnoverEvents.map((entry, index) => (
-                    <Cell
-                      key={`${entry.date}-${index}`}
-                      fill="hsl(var(--primary))"
-                      fillOpacity={entry.date === currentDate || entry.holding_end_date === currentDate ? 0.9 : 0.28}
-                    />
-                  ))}
-                </Bar>
-                {currentDate && <ReferenceLine x={currentDate} stroke="hsl(var(--primary))" strokeOpacity={0.45} strokeDasharray="3 3" />}
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
+          <TurnoverTimelineChart
+            events={turnoverEvents}
+            currentDate={currentDate}
+            onSelectDate={handleBarSelect}
+          />
           {latestMtmObservation && mtmAsOf && (
             <div data-testid="mtm-observation" className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3 text-[10px] text-muted-foreground">
               <Badge variant="outline" className="font-mono text-[9px]">MTM {mtmAsOf}</Badge>

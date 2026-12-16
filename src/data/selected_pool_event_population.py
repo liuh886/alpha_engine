@@ -21,6 +21,7 @@ ALLOWED_SYMBOL_STATUSES = {
     "ready",
     "partial",
     "provider_missing",
+    "provider_timeout",
     "identity_missing",
     "conflict",
     "no_event_observed",
@@ -366,7 +367,7 @@ def _coverage_rows(
 
 
 def _component_status(kind: str, rows: Sequence[Mapping[str, Any]]) -> tuple[str, int]:
-    blockers = {"provider_missing", "identity_missing", "conflict"}
+    blockers = {"provider_missing", "provider_timeout", "identity_missing", "conflict"}
     blocked = sum(1 for row in rows if str(row["status"]) in blockers)
     if kind == "corporate_action_coverage":
         ready = len(rows) - blocked
@@ -402,7 +403,12 @@ def _component_manifest(
     missing = sorted(
         str(row["symbol"])
         for row in rows
-        if str(row["status"]) in {"provider_missing", "identity_missing"}
+        if str(row["status"]) in {"provider_missing", "provider_timeout", "identity_missing"}
+    )
+    timed_out = sorted(
+        str(row["symbol"])
+        for row in rows
+        if str(row["status"]) == "provider_timeout"
     )
     invalid = sorted(str(row["symbol"]) for row in rows if str(row["status"]) == "conflict")
     providers = sorted(
@@ -442,6 +448,7 @@ def _component_manifest(
             "coverage_sha256": _sha256(coverage_path),
             "coverage_byte_size": coverage_path.stat().st_size,
             "explicit_status_count": len(rows),
+            "timed_out_symbols": timed_out,
             "status_counts": {
                 status_name: sum(1 for row in rows if row["status"] == status_name)
                 for status_name in sorted(ALLOWED_SYMBOL_STATUSES)
@@ -562,7 +569,7 @@ def _verify_component(
     missing = sorted(
         str(row["symbol"])
         for row in coverage
-        if row["status"] in {"provider_missing", "identity_missing"}
+        if row["status"] in {"provider_missing", "provider_timeout", "identity_missing"}
     )
     invalid = sorted(str(row["symbol"]) for row in coverage if row["status"] == "conflict")
     providers = sorted(

@@ -61,6 +61,11 @@ INCOMPLETE_CUTOFF_RETRY_SECONDS = 2.0
 # exactly against the governed rows and only strictly newer sessions are
 # appended. A full replacement would silently swap the adjusted basis.
 _RAW_PRICE_TAIL_FALLBACK_PROVIDERS = frozenset({"akshare_sina_fund"})
+# Providers that may only act as incremental tail fallbacks on an existing
+# sealed seed (never replace multi-year governed history on --full-refresh or
+# missing-seed runs). Stooq omits reported turnover (amount=NaN), so a full
+# replacement would silently drop amount across the entire series.
+_INCREMENTAL_TAIL_ONLY_PROVIDERS = frozenset({"akshare_sina_fund", "stooq"})
 
 
 def _sha256(path: Path) -> str:
@@ -903,9 +908,15 @@ def refresh_selected_pool_prices(
             try:
                 selected_provider = str(response.result.provider or "").strip().lower()
                 raw_tail_fallback = selected_provider in _RAW_PRICE_TAIL_FALLBACK_PROVIDERS
-                if raw_tail_fallback and not incremental:
+                tail_only_fallback = selected_provider in _INCREMENTAL_TAIL_ONLY_PROVIDERS
+                if tail_only_fallback and not incremental:
+                    basis_note = (
+                        "a raw-price incremental tail fallback"
+                        if raw_tail_fallback
+                        else "an incremental tail-only fallback"
+                    )
                     raise ValueError(
-                        f"{selected_provider} is a raw-price incremental tail fallback "
+                        f"{selected_provider} is {basis_note} "
                         "and cannot replace governed adjusted history without a sealed "
                         "incremental seed"
                     )
@@ -941,8 +952,8 @@ def refresh_selected_pool_prices(
                     governed = _normalize_frame(
                         pd.read_csv(source_path), symbol=symbol
                     )
-                    cutoff_fallback = raw_tail_fallback or any(
-                        attempt.requested_end_present is False
+                    cutoff_fallback = tail_only_fallback or any(
+                        (attempt.requested_end_present is False or attempt.ok is False)
                         and attempt.provider != response.result.provider
                         for attempt in response.attempts
                     )

@@ -1,24 +1,21 @@
-import type { ReactNode } from 'react';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createLightweightChartsHarness } from '@/test/lightweight-charts-harness';
+
+const harness = vi.hoisted(() => ({ current: null as ReturnType<typeof createLightweightChartsHarness> | null }));
+
+vi.mock('lightweight-charts', async () => {
+  const { createLightweightChartsHarness: makeHarness } = await import('@/test/lightweight-charts-harness');
+  const instance = makeHarness();
+  harness.current = instance;
+  return instance.moduleExports;
+});
 
 import { PerformanceCharts } from './PerformanceCharts';
 
-vi.mock('recharts', () => ({
-  ResponsiveContainer: ({ children }: { children: ReactNode }) => <>{children}</>,
-  ComposedChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Area: () => null,
-  Bar: () => null,
-  Brush: () => null,
-  CartesianGrid: () => null,
-  Legend: () => null,
-  Line: () => null,
-  ReferenceLine: () => null,
-  Tooltip: () => null,
-  XAxis: () => null,
-  YAxis: () => null,
-}));
-
+beforeEach(() => {
+  harness.current?.reset();
+});
 
 describe('PerformanceCharts provisional MTM', () => {
   it('uses the evidence-cutoff MTM date as the latest performance observation', () => {

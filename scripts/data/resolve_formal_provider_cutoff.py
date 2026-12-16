@@ -18,6 +18,7 @@ from scripts.data.refresh_selected_pool_prices_v2 import (
     build_hardened_router,
 )
 from src.data.router import MarketDataRouter, RouterResponse
+from src.governance.active_strategy_catalog import load_active_strategy_catalog
 from src.research.market_session_clock import completed_market_date
 
 BENCHMARKS = {"us": "QQQ", "cn": "000300"}
@@ -90,6 +91,189 @@ def _strategy_probe_symbols(root: Path, market_key: str) -> list[str]:
     return sorted(set(symbols))
 
 
+def _normalize_probe_symbol(value: object) -> str:
+    text = str(value or "").strip().upper()
+    if not text:
+        return ""
+    return text.lstrip("^").split(".", 1)[0]
+
+
+def _load_yaml_mapping(path: Path) -> Mapping[str, Any]:
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(loaded, Mapping):
+        raise ValueError(f"expected mapping YAML in {path}")
+    return loaded
+
+
+def _qqq_rotation_contract_symbols(root: Path, contract_path: Path) -> list[str]:
+    """Derive qqq_rotation required probe symbols from its governed model contract."""
+
+    contract = _load_yaml_mapping(contract_path)
+    baseline = contract.get("current_research_baseline")
+    if not isinstance(baseline, Mapping):
+        raise ValueError(f"qqq_rotation contract missing current_research_baseline: {contract_path}")
+
+    symbols: list[str] = []
+    slow_bear = baseline.get("slow_bear_defense")
+    if isinstance(slow_bear, Mapping):
+        allocation = slow_bear.get("allocation")
+        if isinstance(allocation, Mapping):
+            for key in allocation:
+                normalized = _normalize_probe_symbol(key)
+                if normalized:
+                    symbols.append(normalized)
+
+    state_engine = baseline.get("formal_state_engine")
+    if isinstance(state_engine, Mapping) and state_engine.get("contract"):
+        engine_path = root / str(state_engine["contract"])
+        engine = _load_yaml_mapping(engine_path)
+        boundaries = engine.get("boundaries")
+        if isinstance(boundaries, Mapping):
+            price_sym = _normalize_probe_symbol(boundaries.get("price_signal_symbol"))
+            if price_sym:
+                symbols.append(price_sym)
+            vix_sym = _normalize_probe_symbol(boundaries.get("vix_symbol"))
+            if vix_sym:
+                symbols.append(vix_sym)
+            vxn_sym = str(boundaries.get("vxn_symbol") or "").strip().upper()
+            if vxn_sym:
+                symbols.append(vxn_sym)
+            tradable = boundaries.get("tradable_symbols")
+            if isinstance(tradable, list):
+                for item in tradable:
+                    normalized = _normalize_probe_symbol(item)
+                    if normalized:
+                        symbols.append(normalized)
+    return sorted(set(symbols))
+
+
+def _us_ranker_contract_symbols(root: Path, contract_path: Path) -> list[str]:
+    """Derive us_x1_3 required probe symbols from its governed model contract."""
+
+    contract = _load_yaml_mapping(contract_path)
+    symbols: list[str] = []
+    benchmark = _normalize_probe_symbol(contract.get("benchmark"))
+    if benchmark:
+        symbols.append(benchmark)
+    universe = contract.get("universe")
+    if isinstance(universe, Mapping) and universe.get("source"):
+        universe_path = root / str(universe["source"])
+        universe_payload = _load_yaml_mapping(universe_path)
+        for item in universe_payload.get("symbols", []):
+            normalized = str(item or "").strip().upper()
+            if normalized:
+                symbols.append(normalized)
+    return sorted(set(symbols))
+
+
+def _strategy_scope_specs(root: Path, market_key: str) -> dict[str, dict[str, Any]]:
+    """Return contract-derived per-strategy probe scopes for one market."""
+
+    if market_key != "us":
+        return {}
+    registry_path = root / "configs/strategies/registry.json"
+    if not registry_path.is_file():
+        return {}
+    active = load_active_strategy_catalog(registry_path)
+    specs: dict[str, dict[str, Any]] = {}
+    for strategy in active.strategies:
+        if strategy.market != market_key:
+            continue
+        contract_path = root / strategy.model_contract
+        if not contract_path.is_file():
+            continue
+        if strategy.strategy_id == "qqq_rotation":
+            symbols = _qqq_rotation_contract_symbols(root, contract_path)
+            if strategy.benchmark_id:
+                symbols = sorted(set(symbols) | {_normalize_probe_symbol(strategy.benchmark_id)})
+            specs["qqq_rotation"] = {
+                "strategy_id": strategy.strategy_id,
+                "model_version_id": strategy.model_version_id,
+                "contract": strategy.model_contract,
+                "symbols": symbols,
+            }
+        elif strategy.model_version_id == "us_x1_3":
+            symbols = _us_ranker_contract_symbols(root, contract_path)
+            specs["us_x1_3"] = {
+                "strategy_id": strategy.strategy_id,
+                "model_version_id": strategy.model_version_id,
+                "contract": strategy.model_contract,
+                "symbols": symbols,
+            }
+    return specs
+
+
+def _evaluate_strategy_cutoff(
+    *,
+    market_key: str,
+    requested: str,
+    published_raw: str,
+    spec: Mapping[str, Any],
+    watermarks_cache: Mapping[str, str | None],
+    terminals: set[str],
+) -> dict[str, Any]:
+    """Compute scoped readiness for one strategy without leaking unrelated symbols."""
+
+    raw_symbols = [str(sym).strip().upper() for sym in spec.get("symbols", []) if str(sym).strip()]
+    terminal_excluded = sorted(set(raw_symbols) & terminals)
+    active_symbols = sorted(sym for sym in set(raw_symbols) if sym not in terminals)
+    scoped_watermarks = {sym: watermarks_cache.get(sym) for sym in active_symbols}
+    failed_symbols = sorted(
+        sym
+        for sym, mark in scoped_watermarks.items()
+        if mark is None or (published_raw and mark < published_raw)
+    )
+    lagging_symbols = [
+        f"{sym}@{mark if mark is not None else 'missing'}"
+        for sym, mark in sorted(scoped_watermarks.items())
+        if mark is None or str(mark) < requested
+    ]
+    base_entry: dict[str, Any] = {
+        "strategy_id": str(spec["strategy_id"]),
+        "model_version_id": str(spec["model_version_id"]),
+        "contract": str(spec["contract"]),
+        "required_symbols": active_symbols,
+        "terminal_excluded_symbols": terminal_excluded,
+        "watermarks": scoped_watermarks,
+        "failed_symbols": failed_symbols,
+        "lagging_symbols": lagging_symbols,
+    }
+    if failed_symbols:
+        return {
+            **base_entry,
+            "status": "blocked",
+            "effective_cutoff": None,
+            "effective_seed_cutoff": None,
+            "blocker": "strategy provider fetch failed: " + ", ".join(failed_symbols),
+        }
+    valid_marks = [str(mark) for mark in scoped_watermarks.values() if mark is not None]
+    if not valid_marks:
+        return {
+            **base_entry,
+            "status": "blocked",
+            "effective_cutoff": None,
+            "effective_seed_cutoff": None,
+            "blocker": "strategy has no probed watermarks",
+        }
+    strat_floor = min(valid_marks)
+    strat_effective = min(strat_floor, requested)
+    if strat_effective == requested:
+        return {
+            **base_entry,
+            "status": "ready",
+            "effective_cutoff": requested,
+            "effective_seed_cutoff": _previous_completed(market_key, requested),
+            "blocker": None,
+        }
+    return {
+        **base_entry,
+        "status": "blocked",
+        "effective_cutoff": strat_effective,
+        "effective_seed_cutoff": _previous_completed(market_key, strat_effective),
+        "blocker": "required strategy symbols lag requested cutoff: " + ", ".join(lagging_symbols),
+    }
+
+
 def _fetch_with_retries(
     data_router: MarketDataRouter,
     *,
@@ -108,7 +292,8 @@ def _fetch_with_retries(
         )
         if response.ok and response.result is not None:
             return response
-        time.sleep(PROBE_RETRY_DELAY_SECONDS * (attempt + 1))
+        if attempt + 1 < PROBE_ATTEMPTS:
+            time.sleep(PROBE_RETRY_DELAY_SECONDS * (attempt + 1))
     assert response is not None
     return response
 
@@ -150,8 +335,11 @@ def resolve_formal_provider_cutoff(
         raise ValueError("seed cutoff cannot exceed requested cutoff")
 
     benchmark = BENCHMARKS[market_key]
+    repository_root = Path(__file__).resolve().parents[2]
+    strategy_specs = _strategy_scope_specs(repository_root, market_key)
+    terminals = set(_terminal_listing_entries(market_key, requested))
     base = {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "evidence_type": "formal_provider_readiness_v1",
         "market": market_key,
         "benchmark": benchmark,
@@ -169,6 +357,26 @@ def resolve_formal_provider_cutoff(
     if published_raw:
         published = date.fromisoformat(published_raw).isoformat()
         if published >= requested:
+            effective_seed = _previous_completed(market_key, requested)
+            published_strategy_cutoffs = {
+                scope_key: {
+                    "strategy_id": str(spec["strategy_id"]),
+                    "model_version_id": str(spec["model_version_id"]),
+                    "contract": str(spec["contract"]),
+                    "required_symbols": sorted(
+                        sym for sym in set(spec["symbols"]) if sym not in terminals
+                    ),
+                    "terminal_excluded_symbols": sorted(set(spec["symbols"]) & terminals),
+                    "watermarks": {},
+                    "failed_symbols": [],
+                    "lagging_symbols": [],
+                    "status": "ready",
+                    "effective_cutoff": requested,
+                    "effective_seed_cutoff": effective_seed,
+                    "blocker": None,
+                }
+                for scope_key, spec in sorted(strategy_specs.items())
+            }
             return {
                 **base,
                 "status": "current" if published == requested else "delayed",
@@ -178,8 +386,9 @@ def resolve_formal_provider_cutoff(
                 "member_watermarks": {},
                 "lagging_symbols": [],
                 "terminal_excluded_symbols": [],
+                "strategy_cutoffs": published_strategy_cutoffs,
                 "effective_cutoff": requested,
-                "effective_seed_cutoff": _previous_completed(market_key, requested),
+                "effective_seed_cutoff": effective_seed,
                 "blocker": None,
             }
         # The caller's seed is a weekday, not an exchange session. During a
@@ -189,39 +398,66 @@ def resolve_formal_provider_cutoff(
 
     base["probe_start"] = coverage_floor
 
+    def _blocked_strategy_cutoffs(blocker_reason: str) -> dict[str, dict[str, Any]]:
+        return {
+            scope_key: {
+                "strategy_id": str(spec["strategy_id"]),
+                "model_version_id": str(spec["model_version_id"]),
+                "contract": str(spec["contract"]),
+                "required_symbols": sorted(
+                    sym for sym in set(spec["symbols"]) if sym not in terminals
+                ),
+                "terminal_excluded_symbols": sorted(set(spec["symbols"]) & terminals),
+                "watermarks": {},
+                "failed_symbols": [],
+                "lagging_symbols": [],
+                "status": "blocked",
+                "effective_cutoff": None,
+                "effective_seed_cutoff": None,
+                "blocker": blocker_reason,
+            }
+            for scope_key, spec in sorted(strategy_specs.items())
+        }
+
     data_router = router or build_hardened_router(market_key)
     response = _fetch_with_retries(
         data_router, market_key=market_key, symbol=benchmark, start=coverage_floor, end=requested
     )
     base["attempts"] = [attempt.to_dict() for attempt in response.attempts]
     if not response.ok or response.result is None:
+        reason = "benchmark provider fetch failed"
         return {
             **base,
             "status": "blocked",
+            "strategy_cutoffs": _blocked_strategy_cutoffs(reason),
             "effective_cutoff": None,
             "effective_seed_cutoff": None,
-            "blocker": "benchmark provider fetch failed",
+            "blocker": reason,
         }
 
     dates = pd.to_datetime(response.result.df.get("date"), errors="coerce").dropna()
     dates = dates.loc[dates <= pd.Timestamp(requested)]
     if dates.empty:
+        reason = "benchmark provider returned no complete session"
         return {
             **base,
             "status": "blocked",
+            "strategy_cutoffs": _blocked_strategy_cutoffs(reason),
             "effective_cutoff": None,
             "effective_seed_cutoff": None,
-            "blocker": "benchmark provider returned no complete session",
+            "blocker": reason,
         }
     observed = pd.Timestamp(dates.max()).tz_localize(None).date().isoformat()
     if observed < coverage_floor:
+        reason = "provider complete-session watermark regressed behind governed seed"
         return {
             **base,
             "status": "blocked",
             "observed_cutoff": observed,
+            "strategy_cutoffs": _blocked_strategy_cutoffs(reason),
             "effective_cutoff": None,
             "effective_seed_cutoff": None,
-            "blocker": "provider complete-session watermark regressed behind governed seed",
+            "blocker": reason,
         }
 
     # Strategy-critical members gate the cutoff: blessing a session the
@@ -229,8 +465,9 @@ def resolve_formal_provider_cutoff(
     # watermark read is vendor-independent (dates only), so fallback vendors
     # stay representative even when their adjustment differs. Both markets
     # gate on their full member set: CN through its strategy pool, US through
-    # the selected 87-name universe.
-    repository_root = Path(__file__).resolve().parents[2]
+    # the selected 87-name universe. Per-strategy scoped cutoffs are computed
+    # from the same memoized probe pass so an unrelated lagging equity never
+    # blocks a self-contained strategy (e.g. qqq_rotation).
     probe_symbols = [
         symbol
         for symbol in _strategy_probe_symbols(repository_root, market_key)
@@ -239,30 +476,101 @@ def resolve_formal_provider_cutoff(
     # Lifecycle-declared terminals (delisted/taken-private) carry governed
     # retained history and need no fresh vendor session: probing them would
     # block every run forever after delisting.
-    terminals = set(_terminal_listing_entries(market_key, requested))
     terminal_excluded = sorted(set(probe_symbols) & terminals)
     probe_symbols = [symbol for symbol in probe_symbols if symbol not in terminals]
-    watermarks: dict[str, str | None] = {}
-    for symbol in probe_symbols:
-        watermarks[symbol] = _probe_watermark(
+
+    # Short-lived in-process probe memoization: every unique symbol across the
+    # benchmark, market pool, and strategy contracts is probed at most once.
+    watermarks_cache: dict[str, str | None] = {benchmark: observed}
+
+    def _get_or_probe(sym: str) -> str | None:
+        if sym in watermarks_cache:
+            return watermarks_cache[sym]
+        mark = _probe_watermark(
             data_router,
             market_key=market_key,
-            symbol=symbol,
+            symbol=sym,
             start=coverage_floor,
             end=requested,
         )
+        watermarks_cache[sym] = mark
         time.sleep(PROBE_DELAY_SECONDS)
+        return mark
+
+    # Probe strategy-specific symbols (e.g., QQQI, SGOV, TQQQ, VIX for
+    # qqq_rotation) alongside the market pool members.
+    extra_strategy_symbols = sorted(
+        {
+            sym
+            for spec in strategy_specs.values()
+            for sym in spec["symbols"]
+            if sym != benchmark and sym not in terminals and sym not in set(probe_symbols)
+        }
+    )
+    for symbol in extra_strategy_symbols:
+        _get_or_probe(symbol)
+
+    watermarks: dict[str, str | None] = {}
+    for symbol in probe_symbols:
+        watermarks[symbol] = _get_or_probe(symbol)
+
+    strategy_cutoffs = {
+        scope_key: _evaluate_strategy_cutoff(
+            market_key=market_key,
+            requested=requested,
+            published_raw=published_raw,
+            spec=spec,
+            watermarks_cache=watermarks_cache,
+            terminals=terminals,
+        )
+        for scope_key, spec in sorted(strategy_specs.items())
+    }
+
     failed = sorted(
         symbol for symbol, mark in watermarks.items()
         if mark is None or (published_raw and mark < published_raw)
     )
     if failed:
+        any_strategy_ready = any(
+            entry.get("status") == "ready" for entry in strategy_cutoffs.values()
+        )
+        if market_key == "us" and published_raw and any_strategy_ready:
+            published_iso = date.fromisoformat(published_raw).isoformat()
+            lagging_with_failed = [
+                {
+                    "symbol": symbol,
+                    "watermark": (
+                        str(watermarks[symbol])
+                        if watermarks[symbol] is not None
+                        else "missing"
+                    ),
+                    "requested": requested,
+                }
+                for symbol in sorted(watermarks)
+                if watermarks[symbol] is None or str(watermarks[symbol]) < requested
+            ]
+            return {
+                **base,
+                "status": "delayed",
+                "observed_cutoff": observed,
+                "published_cutoff": published_iso,
+                "member_watermarks": watermarks,
+                "failed_symbols": failed,
+                "lagging_symbols": lagging_with_failed,
+                "terminal_excluded_symbols": terminal_excluded,
+                "strategy_cutoffs": strategy_cutoffs,
+                "effective_cutoff": published_iso,
+                "effective_seed_cutoff": _previous_completed(market_key, published_iso),
+                "blocker": "strategy-critical provider fetch failed: " + ", ".join(failed),
+            }
         return {
             **base,
             "status": "blocked",
             "observed_cutoff": observed,
             "member_watermarks": watermarks,
+            "failed_symbols": failed,
             "terminal_excluded_symbols": terminal_excluded,
+            "strategy_cutoffs": strategy_cutoffs,
             "effective_cutoff": None,
             "effective_seed_cutoff": None,
             "blocker": "strategy-critical provider fetch failed: " + ", ".join(failed),
@@ -281,6 +589,7 @@ def resolve_formal_provider_cutoff(
         "member_watermarks": watermarks,
         "lagging_symbols": lagging,
         "terminal_excluded_symbols": terminal_excluded,
+        "strategy_cutoffs": strategy_cutoffs,
         "effective_cutoff": effective,
         "effective_seed_cutoff": _previous_completed(market_key, effective),
         "blocker": None,
@@ -311,7 +620,22 @@ def main() -> int:
         published_cutoff=args.published_cutoff,
     )
     _write_json(args.output, payload)
+    strategy_cutoffs_json = json.dumps(
+        payload.get("strategy_cutoffs", {}),
+        sort_keys=True,
+        separators=(",", ":"),
+    )
     if payload["status"] == "blocked":
+        _write_github_output(
+            args.github_output,
+            {
+                "provider_status": str(payload["status"]),
+                "effective_cutoff": "",
+                "effective_seed_cutoff": "",
+                "lagging_members": "",
+                "strategy_cutoffs_json": strategy_cutoffs_json,
+            },
+        )
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 1
     lagging_members = ", ".join(
@@ -324,6 +648,7 @@ def main() -> int:
             "effective_cutoff": str(payload["effective_cutoff"]),
             "effective_seed_cutoff": str(payload["effective_seed_cutoff"]),
             "lagging_members": lagging_members,
+            "strategy_cutoffs_json": strategy_cutoffs_json,
         },
     )
     print(json.dumps(payload, indent=2, sort_keys=True))

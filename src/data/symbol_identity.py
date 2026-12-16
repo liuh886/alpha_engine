@@ -67,13 +67,18 @@ def validate_selected_pool_provider_identity(
     if contract is None:
         return None
     observed = str(provider_symbol or normalized_symbol).strip().upper()
+    canonical_observed = (
+        observed.removesuffix(".US")
+        if str(market).strip().lower() == "us" and observed.endswith(".US")
+        else observed
+    )
     expected = contract["expected_provider_symbol"].upper()
     forbidden = contract["forbidden_substitute"].upper()
-    if observed == forbidden:
+    if canonical_observed == forbidden:
         raise ValueError(
             f"forbidden identity substitution for {normalized_symbol}: observed={observed}"
         )
-    if observed != expected:
+    if canonical_observed != expected:
         raise ValueError(
             f"provider identity mismatch for {normalized_symbol}: "
             f"expected={expected} observed={observed}"

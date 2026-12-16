@@ -31,7 +31,12 @@ uv run alpha research study compare artifacts/research_studies/<study_id>/<hash_
 
 也可直接执行默认研究：`uv run alpha research study run`。收据保存在 `artifacts/research_studies/<study_id>/<study_hash>.json`，同一证据重复运行不会覆盖旧收据；被阻断的研究仍保留原因，命令退出码为 10。比较必须使用相同研究标的、交易窗口、底层数据哈希和执行代码，否则拒绝比较，避免误导。
 
-**范围限制：** 当前只提供一个经过代码实现的波动率/短期反转研究家族；修改规格不会自动创造新因子。源数据的历史可得性尚不构成完整 PIT 认证；所有结果严格为 `research_only=true`、`trade_ready=false`。详见[研究工作流](docs/product/research_study_workspace.md)。
+计算较重的研究可使用现有入口的 `--executor colab`，配合 `--spec`、
+`--exchange-recipe` 和仓库外的 `--job-dir`。先加 `--prepare-only` 冻结并检查输入，
+随后用同一任务目录加 `--resume` 执行或恢复；结果下载校验后仍为待审核研究证据。
+完整命令与本机配置见 [Colab 研究执行](docs/product/colab_study_execution.md)。
+
+**范围限制：** 当前研究入口提供 Walk-Forward、XGBoost、因子探索和 RDI 四类规格，执行受各自的数据与来源资格门禁约束；RDI 云端派发仍等待事件归档适配器。源数据的历史可得性尚不构成完整 PIT 认证；所有结果严格为 `research_only=true`、`trade_ready=false`。详见[研究工作流](docs/product/research_study_workspace.md)。
 
 ## 日常使用
 

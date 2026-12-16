@@ -10,15 +10,80 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+
+import yaml  # type: ignore[import-untyped]
 
 from src.data.selected_pool_price_publication import is_partial_eligible
 
 
 class FormalRefreshError(ValueError):
     """Raised when refresh evidence violates the publication contract."""
+
+
+@dataclass(frozen=True)
+class ContractFormalLifecycle:
+    """Formal refresh lifecycle declared by a strategy's model contract."""
+
+    lifecycle_status: str
+    contract_frozen: bool
+    contract_frozen_through: str | None = None
+    current_operations: str | None = None
+
+
+def load_contract_formal_lifecycle(
+    model_contract: str | Path,
+    *,
+    repository_root: Path | None = None,
+) -> ContractFormalLifecycle:
+    """Read ``formal_lifecycle`` from a model contract without touching registry.json."""
+
+    contract_path = Path(model_contract)
+    if not contract_path.is_absolute():
+        base = (repository_root or Path.cwd()).resolve()
+        contract_path = base / contract_path
+    try:
+        payload = yaml.safe_load(contract_path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise FormalRefreshError(f"invalid model contract: {contract_path}") from exc
+    if not isinstance(payload, Mapping):
+        raise FormalRefreshError(f"model contract root must be a mapping: {contract_path}")
+
+    raw = payload.get("formal_lifecycle")
+    if raw is None:
+        return ContractFormalLifecycle(lifecycle_status="active", contract_frozen=False)
+    if not isinstance(raw, Mapping):
+        raise FormalRefreshError(f"invalid formal_lifecycle block: {contract_path}")
+
+    status = str(raw.get("lifecycle_status") or "").strip()
+    if not status:
+        raise FormalRefreshError(f"formal_lifecycle.lifecycle_status is missing: {contract_path}")
+
+    frozen_through_raw = raw.get("contract_frozen_through")
+    frozen_through = (
+        _date(frozen_through_raw, label="contract_frozen_through").isoformat()
+        if frozen_through_raw is not None
+        else None
+    )
+    is_frozen = status == "contract_frozen" or status.startswith("contract_frozen_")
+    if is_frozen and frozen_through is None:
+        raise FormalRefreshError(
+            f"contract-frozen lifecycle requires contract_frozen_through: {contract_path}"
+        )
+
+    operations_raw = raw.get("current_operations")
+    current_operations = (
+        str(operations_raw).strip() if operations_raw is not None else None
+    ) or None
+    return ContractFormalLifecycle(
+        lifecycle_status=status,
+        contract_frozen=is_frozen,
+        contract_frozen_through=frozen_through,
+        current_operations=current_operations,
+    )
 
 
 def load_object(path: Path) -> dict[str, Any]:

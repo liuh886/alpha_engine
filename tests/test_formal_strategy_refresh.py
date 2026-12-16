@@ -378,3 +378,157 @@ def test_task_rejects_runtime_adapter_identity_drift(tmp_path: Path) -> None:
 
 def test_retired_cn_x1_2_is_not_planned() -> None:
     assert all(task["strategy_id"] != "cn_x" for task in _tasks())
+
+
+def test_fan_in_publishes_active_strategies_cleanly_while_retaining_contract_frozen_cn_27(
+    tmp_path: Path,
+) -> None:
+    tasks = _tasks()
+    for task in tasks:
+        if task["strategy_id"] == "cn_27":
+            task["contract_frozen"] = True
+            task["formal_lifecycle_status"] = "contract_frozen_prospective_pending"
+            task["contract_frozen_through"] = "2026-09-04"
+            task["formal_refresh_required"] = False
+        else:
+            task["contract_frozen"] = False
+            task["formal_lifecycle_status"] = "active"
+            task["contract_frozen_through"] = None
+            task["formal_refresh_required"] = True
+
+    plan = tmp_path / "plan.json"
+    _write_plan(plan, tasks)
+    results = tmp_path / "results"
+    results.mkdir()
+    for task in tasks:
+        if task["strategy_id"] == "cn_27":
+            continue
+        strategy_id = str(task["strategy_id"])
+        result = results / strategy_id
+        preview = _single_model_preview(tmp_path, str(task["model_version_id"]))
+        shutil.copytree(preview, result / "model-runs")
+        receipt = _receipt(task, "refreshed")
+        receipt["output_sha256"] = sha256(result / "model-runs" / "catalog.json")
+        write_object(result / "receipt.json", receipt)
+
+    current_preview = tmp_path / "current-preview"
+    shutil.copytree(NATIVE, current_preview)
+    current_cn27_catalog = load_object(current_preview / "catalog.json")
+    cn27_before = next(
+        row
+        for row in current_cn27_catalog["records"]
+        if row["model_version_id"] == "cn_27_v1_3"
+    )
+
+    candidate_preview = tmp_path / "candidate-preview"
+    fan_in = assemble_strategy_results(
+        plan_path=plan,
+        strategy_results_root=results,
+        current_preview_root=current_preview,
+        candidate_preview_root=candidate_preview,
+        receipt_path=tmp_path / "fan-in.json",
+    )
+
+    assert fan_in["status"] == "complete"
+    assert fan_in["retained_strategy_ids"] == []
+    assert fan_in["contract_frozen_strategy_ids"] == ["cn_27"]
+    assert fan_in["planned_noop_strategy_ids"] == ["cn_27"]
+    assert fan_in["changed_strategy_ids"] == ["qqq_rotation", "us_x", "byd"]
+    candidate_catalog = load_object(candidate_preview / "catalog.json")
+    cn27_after = next(
+        row
+        for row in candidate_catalog["records"]
+        if row["model_version_id"] == "cn_27_v1_3"
+    )
+    assert cn27_after == cn27_before
+
+
+def test_fan_in_accepts_contract_frozen_retained_receipt_without_degrading(
+    tmp_path: Path,
+) -> None:
+    tasks = _tasks()
+    cn27 = next(task for task in tasks if task["strategy_id"] == "cn_27")
+    cn27["contract_frozen"] = True
+    cn27["formal_refresh_required"] = True
+    plan = tmp_path / "plan.json"
+    _write_plan(plan, tasks)
+    results = tmp_path / "results"
+    _seed_results(results, tasks, status="contract_frozen_retained")
+
+    candidate_preview = tmp_path / "candidate-preview"
+    fan_in = assemble_strategy_results(
+        plan_path=plan,
+        strategy_results_root=results,
+        current_preview_root=NATIVE,
+        candidate_preview_root=candidate_preview,
+        receipt_path=tmp_path / "fan-in.json",
+    )
+    assert fan_in["status"] == "complete"
+    assert fan_in["retained_strategy_ids"] == []
+    assert fan_in["contract_frozen_strategy_ids"] == ["cn_27"]
+    assert fan_in["changed_strategy_ids"] == []
+
+
+def test_fan_in_rejects_contract_frozen_retained_receipt_for_non_frozen_strategy(
+    tmp_path: Path,
+) -> None:
+    tasks = _tasks()
+    byd = next(task for task in tasks if task["strategy_id"] == "byd")
+    byd["contract_frozen"] = False
+    byd["formal_refresh_required"] = True
+    plan = tmp_path / "plan.json"
+    _write_plan(plan, tasks)
+    results = tmp_path / "results"
+    _seed_results(results, tasks, status="contract_frozen_retained")
+    candidate = tmp_path / "candidate-preview"
+
+    with pytest.raises(
+        FormalRefreshError,
+        match="non-frozen strategy reported contract_frozen_retained: byd",
+    ):
+        assemble_strategy_results(
+            plan_path=plan,
+            strategy_results_root=results,
+            current_preview_root=NATIVE,
+            candidate_preview_root=candidate,
+            receipt_path=tmp_path / "fan-in.json",
+        )
+    assert not candidate.exists()
+
+
+def test_fan_in_still_aborts_on_active_strategy_fatal_failure_when_cn_27_is_frozen(
+    tmp_path: Path,
+) -> None:
+    tasks = _tasks()
+    for task in tasks:
+        if task["strategy_id"] == "cn_27":
+            task["contract_frozen"] = True
+            task["formal_refresh_required"] = False
+        elif task["strategy_id"] == "byd":
+            task["contract_frozen"] = False
+            task["formal_refresh_required"] = True
+        else:
+            task["contract_frozen"] = False
+            task["formal_refresh_required"] = False
+
+    plan = tmp_path / "plan.json"
+    _write_plan(plan, tasks)
+    results = tmp_path / "results"
+    _seed_results(results, tasks, status="execution_failed")
+    candidate = tmp_path / "candidate-preview"
+    receipt_path = tmp_path / "fan-in.json"
+
+    with pytest.raises(FormalRefreshError, match="fatal strategy execution failure: byd"):
+        assemble_strategy_results(
+            plan_path=plan,
+            strategy_results_root=results,
+            current_preview_root=NATIVE,
+            candidate_preview_root=candidate,
+            receipt_path=receipt_path,
+        )
+
+    fan_in = load_object(receipt_path)
+    assert fan_in["status"] == "failed"
+    assert fan_in["fatal_strategy_ids"] == ["byd"]
+    assert fan_in["contract_frozen_strategy_ids"] == ["cn_27"]
+    assert not candidate.exists()

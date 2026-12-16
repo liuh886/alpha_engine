@@ -1,14 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+  LineSeries,
+  LineStyle,
+  createChart,
+  type IChartApi,
+  type IRange,
+  type ISeriesApi,
+  type MouseEventParams,
+  type Time,
+} from 'lightweight-charts';
 import type { SecurityBar } from '@/lib/security-evidence';
+import { chartTheme, isDarkTheme, resolveCssTokenColor } from '@/lib/chart-theme';
+import {
+  applyBaseChartTheme,
+  clampTooltipPosition,
+  createBaseChartOptions,
+  findLatestDateAtOrBefore,
+  lightweightTimeToDate,
+  observeDocumentTheme,
+  type ChartSyncGroup,
+} from '@/lib/lightweight-chart-sync';
 import {
   VIX_DISCLOSURE,
   VIX_PANE_LABEL,
@@ -27,11 +38,6 @@ const RAW_COLOR = 'hsl(var(--indicator-3))';
 const SMA_COLOR = 'hsl(var(--indicator-2))';
 const TABLE_ROWS = 120;
 const VIX_FORMAT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const AXIS_DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-});
 const READABLE_DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
   month: 'short',
@@ -48,11 +54,6 @@ interface VixRow {
 interface VixTooltipPayload {
   dataKey?: string | number;
   value?: number | string | null;
-}
-
-function formatAxisDate(date: string): string {
-  const parsed = new Date(`${date}T00:00:00Z`);
-  return Number.isFinite(parsed.getTime()) ? AXIS_DATE_FORMAT.format(parsed) : date;
 }
 
 function formatReadableDate(date: string): string {
@@ -100,7 +101,7 @@ export function VixContextTooltip({
 
 function VixLegend({ smaVisible }: { smaVisible: boolean }) {
   return (
-    <ul aria-label="VIX series" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+    <ul aria-label="VIX series" className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
       <li className="inline-flex items-center gap-1.5">
         <span aria-hidden="true" className="inline-block w-4 border-t-2" style={{ borderColor: RAW_COLOR }} />
         <span>VIX</span>
@@ -120,18 +121,20 @@ function VixLegend({ smaVisible }: { smaVisible: boolean }) {
 }
 
 /**
- * A separate US-only VIX context pane below the NAV chart. It never shares the
- * NAV price axis: this figure owns one VIX axis. Raw closes are exact observed
- * dates; the optional average is the governed registry formula.
+ * A separate US-only VIX context pane below the NAV chart, powered by
+ * TradingView Lightweight Charts v5 with synchronized time-scale and crosshair.
+ * It never shares the NAV price axis: this figure owns one VIX axis.
  */
 export function VixContextPane({
   state,
   start,
   end,
+  syncGroup = null,
 }: {
   state: VixPaneState;
   start: string | null;
   end: string | null;
+  syncGroup?: ChartSyncGroup | null;
 }) {
   const [smaEnabled, setSmaEnabled] = useState(false);
 
@@ -154,11 +157,195 @@ export function VixContextPane({
     }));
   }, [raw, sma.available, sma.points, smaEnabled]);
 
+  const rowByDate = useMemo(() => new Map(rows.map(row => [row.date, row])), [rows]);
+  const sortedDates = useMemo(() => rows.map(row => row.date), [rows]);
+
   const smaVisible = smaEnabled && sma.available;
+  const hasChart = state.status === 'ready' && raw.length >= 2;
   const first = raw[0]?.time ?? null;
   const last = raw[raw.length - 1]?.time ?? null;
   const shownRows = rows.slice(-TABLE_ROWS);
   const bounded = shownRows.length < rows.length;
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const vixSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const smaSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const [canvasSupported, setCanvasSupported] = useState(true);
+  const [themeTick, setThemeTick] = useState(0);
+  const [hoverState, setHoverState] = useState<{ date: string; x: number; y: number } | null>(null);
+
+  const rowByDateRef = useRef(rowByDate);
+  rowByDateRef.current = rowByDate;
+  const sortedDatesRef = useRef(sortedDates);
+  sortedDatesRef.current = sortedDates;
+  const syncGroupRef = useRef(syncGroup);
+  syncGroupRef.current = syncGroup;
+
+  useEffect(() => {
+    if (!hasChart) return;
+    const container = containerRef.current;
+    if (!container) return;
+
+    const dark = isDarkTheme();
+    const theme = chartTheme(dark);
+    let chart: IChartApi;
+    try {
+      chart = createChart(container, createBaseChartOptions(theme, {
+        rightPriceScale: {
+          borderVisible: false,
+          scaleMargins: { top: 0.14, bottom: 0.14 },
+        },
+        localization: {
+          priceFormatter: (value: number) => VIX_FORMAT.format(value),
+        },
+      }));
+    } catch {
+      setCanvasSupported(false);
+      return;
+    }
+
+    setCanvasSupported(true);
+    chartRef.current = chart;
+
+    const vixSeries = chart.addSeries(LineSeries, {
+      color: resolveCssTokenColor('indicator-3', dark),
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: true,
+      priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+    });
+    const smaSeries = chart.addSeries(LineSeries, {
+      color: resolveCssTokenColor('indicator-2', dark),
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      visible: false,
+      priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+    });
+    vixSeriesRef.current = vixSeries;
+    smaSeriesRef.current = smaSeries;
+
+    const handleCrosshair = (param: MouseEventParams) => {
+      if (!param.point) {
+        setHoverState(null);
+        syncGroupRef.current?.notifyCrosshair('vix', null);
+        return;
+      }
+      const date = lightweightTimeToDate(param.time);
+      if (!date || !rowByDateRef.current.has(date)) {
+        setHoverState(null);
+        syncGroupRef.current?.notifyCrosshair('vix', null);
+        return;
+      }
+      setHoverState({ date, x: param.point.x, y: param.point.y });
+      syncGroupRef.current?.notifyCrosshair('vix', date);
+    };
+
+    const handleVisibleRange = (range: IRange<Time> | null) => {
+      syncGroupRef.current?.notifyTimeRange('vix', range);
+    };
+
+    chart.subscribeCrosshairMove(handleCrosshair);
+    chart.timeScale().subscribeVisibleTimeRangeChange(handleVisibleRange);
+
+    const stopThemeObserver = observeDocumentTheme((nextDark, nextTheme) => {
+      applyBaseChartTheme(chart, nextTheme);
+      vixSeries.applyOptions({ color: resolveCssTokenColor('indicator-3', nextDark) });
+      smaSeries.applyOptions({ color: resolveCssTokenColor('indicator-2', nextDark) });
+      setThemeTick(tick => tick + 1);
+    });
+
+    return () => {
+      stopThemeObserver();
+      chart.unsubscribeCrosshairMove(handleCrosshair);
+      chart.timeScale().unsubscribeVisibleTimeRangeChange(handleVisibleRange);
+      chart.remove();
+      chartRef.current = null;
+      vixSeriesRef.current = null;
+      smaSeriesRef.current = null;
+      setHoverState(null);
+    };
+  }, [hasChart]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!hasChart || !chart || !syncGroup) return;
+    return syncGroup.register('vix', {
+      chart,
+      getPrimarySeries: () => vixSeriesRef.current,
+      resolveHoverPoint: (date: string) => {
+        const matched = rowByDateRef.current.has(date)
+          ? date
+          : findLatestDateAtOrBefore(sortedDatesRef.current, date);
+        if (!matched) return null;
+        const row = rowByDateRef.current.get(matched);
+        return row && Number.isFinite(row.vix) ? { time: matched, price: row.vix } : null;
+      },
+      onSyncHover: (date: string | null) => {
+        if (!date) {
+          setHoverState(null);
+          return;
+        }
+        const row = rowByDateRef.current.get(date);
+        if (!row) {
+          setHoverState(null);
+          return;
+        }
+        const coordX = chart.timeScale().timeToCoordinate(date as Time);
+        const coordY = vixSeriesRef.current?.priceToCoordinate(row.vix) ?? null;
+        setHoverState({
+          date,
+          x: typeof coordX === 'number' && Number.isFinite(coordX) ? coordX : 24,
+          y: typeof coordY === 'number' && Number.isFinite(coordY) ? coordY : 24,
+        });
+      },
+    });
+  }, [hasChart, syncGroup]);
+
+  useEffect(() => {
+    const vixSeries = vixSeriesRef.current;
+    const smaSeries = smaSeriesRef.current;
+    if (!hasChart || !vixSeries || !smaSeries) return;
+
+    const dark = isDarkTheme();
+    vixSeries.applyOptions({ color: resolveCssTokenColor('indicator-3', dark) });
+    vixSeries.setData(raw.map(point => ({ time: point.time as Time, value: point.value })));
+
+    smaSeries.applyOptions({
+      color: resolveCssTokenColor('indicator-2', dark),
+      visible: smaVisible,
+    });
+    smaSeries.setData(
+      smaVisible ? sma.points.map(point => ({ time: point.time as Time, value: point.value })) : [],
+    );
+  }, [hasChart, raw, sma.points, smaVisible, themeTick]);
+
+  useEffect(() => {
+    if (!hasChart) return;
+    chartRef.current?.timeScale().fitContent();
+  }, [hasChart, first, last, raw.length]);
+
+  const hoverPayload = useMemo<VixTooltipPayload[]>(() => {
+    if (!hoverState) return [];
+    const row = rowByDate.get(hoverState.date);
+    if (!row) return [];
+    const items: VixTooltipPayload[] = [{ dataKey: 'vix', value: row.vix }];
+    if (smaVisible && row.sma !== undefined) {
+      items.push({ dataKey: 'sma', value: row.sma });
+    }
+    return items;
+  }, [hoverState, rowByDate, smaVisible]);
+
+  const tooltipPosition = useMemo(() => {
+    if (!hoverState) return null;
+    const width = containerRef.current?.clientWidth || 640;
+    const height = containerRef.current?.clientHeight || 140;
+    return clampTooltipPosition(hoverState.x, hoverState.y, width, height, 175, 84);
+  }, [hoverState]);
 
   return (
     <figure
@@ -216,65 +403,36 @@ export function VixContextPane({
         </p>
       )}
 
-      {state.status === 'ready' && raw.length >= 2 && (
+      {hasChart && (
         <>
-          <div data-testid="strategy-vix-chart" className="mt-2 h-[132px] w-full sm:h-[148px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={rows} margin={{ top: 4, right: 16, bottom: 2, left: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--chart-grid))" />
-                <XAxis
-                  dataKey="date"
-                  tickFormatter={formatAxisDate}
-                  minTickGap={32}
-                  tick={{ fontSize: 10, fill: 'hsl(var(--chart-axis))' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  domain={['auto', 'auto']}
-                  tickFormatter={value => VIX_FORMAT.format(Number(value))}
-                  tick={{ fontSize: 10, fill: 'hsl(var(--chart-axis))' }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={46}
-                  label={{
-                    value: 'VIX',
-                    angle: -90,
-                    position: 'insideLeft',
-                    style: { fontSize: 10, fill: 'hsl(var(--chart-axis))' },
-                  }}
-                />
-                <Tooltip
-                  cursor={{ stroke: 'hsl(var(--chart-axis))', strokeWidth: 1, strokeDasharray: '3 3' }}
-                  content={<VixContextTooltip />}
-                />
-                <Line
-                  type="linear"
-                  dataKey="vix"
-                  name="VIX"
-                  stroke={RAW_COLOR}
-                  strokeWidth={1.8}
-                  dot={false}
-                  activeDot={false}
-                  isAnimationActive={false}
-                  connectNulls={false}
-                />
-                {smaVisible && (
-                  <Line
-                    type="linear"
-                    dataKey="sma"
-                    name={VIX_SMA_LABEL}
-                    stroke={SMA_COLOR}
-                    strokeWidth={1.5}
-                    strokeDasharray="5 4"
-                    dot={false}
-                    activeDot={false}
-                    isAnimationActive={false}
-                    connectNulls={false}
-                  />
-                )}
-              </LineChart>
-            </ResponsiveContainer>
+          <div
+            data-testid="strategy-vix-chart"
+            className="relative mt-2 h-[132px] w-full sm:h-[148px]"
+            onMouseLeave={() => {
+              setHoverState(null);
+              syncGroup?.notifyCrosshair('vix', null);
+            }}
+          >
+            <div ref={containerRef} className="h-full w-full" />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1.5 top-1 text-[10px] font-medium text-[hsl(var(--chart-axis))]"
+            >
+              VIX
+            </span>
+            {!canvasSupported && (
+              <div className="absolute inset-0 flex items-center justify-center rounded-md border bg-card/90 p-3 text-center text-[11px] text-muted-foreground">
+                Canvas 2D rendering is not available. Exact VIX observations remain readable in the data table below.
+              </div>
+            )}
+            {hoverState && tooltipPosition && hoverPayload.length > 0 && (
+              <div
+                className="pointer-events-none absolute z-20"
+                style={{ left: tooltipPosition.left, top: tooltipPosition.top }}
+              >
+                <VixContextTooltip active payload={hoverPayload} label={hoverState.date} />
+              </div>
+            )}
           </div>
 
           <VixLegend smaVisible={smaVisible} />

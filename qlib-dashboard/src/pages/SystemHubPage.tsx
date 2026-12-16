@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DataGovernanceInspector } from '@/components/DataGovernanceInspector';
 import { OperationsReadStatus } from '@/components/OperationsReadStatus';
 import { useAccessControl } from '@/hooks/useAccessControl';
 import { describeStrategyObservation, type StrategyObservationBrief } from '@/lib/strategy-operations';
@@ -123,16 +124,10 @@ export function SystemHubPage() {
         </div>)}
       </div> : null}
       {health && !health.health && <p role="alert" className="mt-3 text-sm">{health.message}</p>}
-      {health?.health?.model_data && <details className="mt-4 border-t border-border/70 pt-3">
-        <summary className="cursor-pointer text-sm">Separate research input coverage</summary>
-        <p className="mt-2 text-xs leading-5 text-muted-foreground">
-          {health.health.model_data.summary.ready_component_count}/{health.health.model_data.summary.component_count} components ready
-          · {health.health.model_data.summary.partial_component_count} partial
-          · {health.health.model_data.summary.blocked_training_profile_count} blocked profiles.
-          This is not the daily strategy health verdict.
-        </p>
-      </details>}
     </section>
+    {health?.health?.model_data && (
+      <DataGovernanceInspector modelData={health.health.model_data} attempt={attempt} />
+    )}
     <section className="ae-surface p-4 sm:p-5" aria-label="Recovery">
       <h2 className="ae-section-title">Recovery and workflows</h2>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">

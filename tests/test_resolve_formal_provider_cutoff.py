@@ -400,9 +400,17 @@ def test_us_probe_covers_full_selected_universe(monkeypatch) -> None:
     # EA is lifecycle-terminal (taken private 2026-08-04): excluded from the
     # watermark gate, named in terminal_excluded_symbols.
     assert "EA" not in probed
-    assert len(probed) == 1 + 86
+    # Every symbol across benchmark, qqq_rotation contract (QQQ/QQQI/SGOV/TQQQ/VIX/^VXN),
+    # and the 86 active US87 members is probed at most once (memoized per run).
+    assert len(probed) == len(set(probed))
+    assert {"QQQ", "QQQI", "SGOV", "TQQQ", "VIX", "^VXN"}.issubset(set(probed))
+    assert len(probed) == 1 + 5 + 86
     assert len(payload["member_watermarks"]) == 86
     assert payload["terminal_excluded_symbols"] == ["EA"]
+    assert payload["strategy_cutoffs"]["qqq_rotation"]["status"] == "ready"
+    assert payload["strategy_cutoffs"]["qqq_rotation"]["effective_cutoff"] == "2026-08-28"
+    assert payload["strategy_cutoffs"]["us_x1_3"]["status"] == "ready"
+    assert payload["strategy_cutoffs"]["us_x1_3"]["effective_cutoff"] == "2026-08-28"
 
 
 def test_terminal_symbols_never_block_the_probe(monkeypatch) -> None:
@@ -467,3 +475,356 @@ def test_us_resolver_names_the_lagging_selected_member(monkeypatch) -> None:
         {"symbol": "SNDK", "watermark": "2026-11-19", "requested": "2026-11-20"}
     ]
     assert payload["blocker"] is None
+
+
+def test_us_single_lagging_equity_keeps_qqq_rotation_ready_and_blocks_us_x1_3(
+    monkeypatch,
+) -> None:
+    """One lagging US87 equity (AXON) must NOT drag down qqq_rotation, while us_x1_3 fails closed."""
+
+    import scripts.data.resolve_formal_provider_cutoff as module
+
+    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+
+    class AxonLagRouter(FakeRouter):
+        def fetch_daily_bars(self, *, symbol: str, **kwargs):
+            if symbol == "AXON":
+                self.frame = _frame("2026-11-18", "2026-11-19")
+            else:
+                self.frame = _frame("2026-11-18", "2026-11-20")
+            return super().fetch_daily_bars(symbol=symbol, **kwargs)
+
+    payload = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-11-20",
+        seed_cutoff="2026-11-19",
+        router=AxonLagRouter(None),  # type: ignore[arg-type]
+    )
+
+    qqq_scope = payload["strategy_cutoffs"]["qqq_rotation"]
+    us_scope = payload["strategy_cutoffs"]["us_x1_3"]
+
+    assert qqq_scope["status"] == "ready"
+    assert qqq_scope["effective_cutoff"] == "2026-11-20"
+    assert qqq_scope["lagging_symbols"] == []
+    assert qqq_scope["blocker"] is None
+    assert set(qqq_scope["required_symbols"]) == {"QQQ", "QQQI", "SGOV", "TQQQ", "VIX", "^VXN"}
+
+    assert us_scope["status"] == "blocked"
+    assert us_scope["effective_cutoff"] == "2026-11-19"
+    assert us_scope["lagging_symbols"] == ["AXON@2026-11-19"]
+    assert "AXON" in us_scope["required_symbols"]
+    assert "EA" in us_scope["terminal_excluded_symbols"]
+
+
+def test_us_single_unavailable_equity_keeps_qqq_rotation_ready(monkeypatch) -> None:
+    """When one US87 equity (AAOI) fails outright, qqq_rotation still reports ready."""
+
+    import scripts.data.resolve_formal_provider_cutoff as module
+
+    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(module, "PROBE_RETRY_DELAY_SECONDS", 0.0)
+
+    class DeadAaoiRouter(FakeRouter):
+        def fetch_daily_bars(self, *, symbol: str, **kwargs):
+            if symbol == "AAOI":
+                return RouterResponse(
+                    result=None,
+                    attempts=[
+                        RouterAttempt(
+                            provider="yfinance",
+                            ok=False,
+                            provider_symbol=symbol,
+                            error="empty data",
+                        )
+                    ],
+                )
+            self.frame = _frame("2026-11-19", "2026-11-20")
+            return super().fetch_daily_bars(symbol=symbol, **kwargs)
+
+    payload = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-11-20",
+        seed_cutoff="2026-11-19",
+        router=DeadAaoiRouter(None),  # type: ignore[arg-type]
+    )
+
+    assert payload["status"] == "blocked"
+    assert payload["effective_cutoff"] is None
+    assert "AAOI" in str(payload["blocker"])
+
+    qqq_scope = payload["strategy_cutoffs"]["qqq_rotation"]
+    us_scope = payload["strategy_cutoffs"]["us_x1_3"]
+    assert qqq_scope["status"] == "ready"
+    assert qqq_scope["effective_cutoff"] == "2026-11-20"
+    assert us_scope["status"] == "blocked"
+    assert us_scope["effective_cutoff"] is None
+    assert us_scope["lagging_symbols"] == ["AAOI@missing"]
+    assert us_scope["failed_symbols"] == ["AAOI"]
+
+
+def test_us_probe_recovers_via_stooq_fallback_when_yfinance_fails(monkeypatch) -> None:
+    """Bounded US fallback adapter recovers a single-symbol Yahoo empty response during probing."""
+
+    import scripts.data.resolve_formal_provider_cutoff as module
+    from src.data.adapters.base import DataFetchError
+    from src.data.adapters.stooq_adapter import StooqAdapter
+    from src.data.provider_retry import RetryPolicy
+    from src.data.router import MarketDataRouter
+
+    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(module, "PROBE_RETRY_DELAY_SECONDS", 0.0)
+
+    def _valid_bars(dates: tuple[str, ...]) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "date": pd.to_datetime(list(dates)),
+                "open": [100.0] * len(dates),
+                "high": [102.0] * len(dates),
+                "low": [99.0] * len(dates),
+                "close": [101.0] * len(dates),
+                "volume": [1000.0] * len(dates),
+                "amount": [101000.0] * len(dates),
+                "factor": [1.0] * len(dates),
+            }
+        )
+
+    class FlakyYahoo:
+        name = "yfinance"
+
+        def fetch_daily_bars(self, req):
+            if req.symbol == "AXON":
+                raise DataFetchError("empty data for AXON")
+            return FetchResult(
+                provider="yfinance",
+                symbol=req.symbol,
+                market=req.market,
+                start=req.start,
+                end=req.end,
+                df=_valid_bars(("2026-11-19", "2026-11-20")),
+                provider_symbol=req.symbol,
+            )
+
+    class StubCboe:
+        name = "cboe_public"
+
+        def fetch_daily_bars(self, req):
+            return FetchResult(
+                provider="cboe_public",
+                symbol=req.symbol,
+                market=req.market,
+                start=req.start,
+                end=req.end,
+                df=_valid_bars(("2026-11-19", "2026-11-20")),
+                provider_symbol="VIX",
+            )
+
+    stooq_urls: list[str] = []
+
+    def fake_stooq_fetch(url: str) -> bytes:
+        stooq_urls.append(url)
+        return (
+            b"Date,Open,High,Low,Close,Volume\n"
+            b"2026-11-19,100.0,102.0,99.0,101.0,1000\n"
+            b"2026-11-20,101.0,103.0,100.0,102.0,1100\n"
+        )
+
+    stooq = StooqAdapter(
+        fetcher=fake_stooq_fetch,
+        min_request_interval_seconds=0.0,
+        retry_policy=RetryPolicy(max_attempts=1, base_delay_seconds=0.0, max_delay_seconds=0.0, jitter_ratio=0.0),
+    )
+    router = MarketDataRouter(
+        adapters=[FlakyYahoo(), stooq, StubCboe()],  # type: ignore[list-item]
+        policy={"us": ["yfinance", "stooq"], "us:VIX": ["cboe_public"]},
+        cache_ttl_seconds=300.0,
+    )
+
+    payload = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-11-20",
+        seed_cutoff="2026-11-19",
+        router=router,
+    )
+
+    assert payload["status"] == "current"
+    assert payload["effective_cutoff"] == "2026-11-20"
+    assert payload["member_watermarks"]["AXON"] == "2026-11-20"
+    assert payload["strategy_cutoffs"]["qqq_rotation"]["status"] == "ready"
+    assert payload["strategy_cutoffs"]["us_x1_3"]["status"] == "ready"
+    assert any("s=axon.us" in url for url in stooq_urls)
+
+
+def test_us_lagging_vxn_blocks_qqq_rotation_without_blocking_us_x1_3(
+    monkeypatch,
+) -> None:
+    """^VXN is contract-required for qqq_rotation; lagging ^VXN must block qqq_rotation."""
+
+    import scripts.data.resolve_formal_provider_cutoff as module
+
+    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+
+    class LaggingVxnRouter(FakeRouter):
+        def fetch_daily_bars(self, *, symbol: str, **kwargs):
+            if symbol == "^VXN":
+                self.frame = _frame("2026-11-18", "2026-11-19")
+            else:
+                self.frame = _frame("2026-11-18", "2026-11-20")
+            return super().fetch_daily_bars(symbol=symbol, **kwargs)
+
+    payload = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-11-20",
+        seed_cutoff="2026-11-19",
+        router=LaggingVxnRouter(None),  # type: ignore[arg-type]
+    )
+
+    qqq_scope = payload["strategy_cutoffs"]["qqq_rotation"]
+    us_scope = payload["strategy_cutoffs"]["us_x1_3"]
+    assert qqq_scope["status"] == "blocked"
+    assert qqq_scope["effective_cutoff"] == "2026-11-19"
+    assert qqq_scope["lagging_symbols"] == ["^VXN@2026-11-19"]
+    assert us_scope["status"] == "ready"
+    assert us_scope["effective_cutoff"] == "2026-11-20"
+
+
+def test_us_unavailable_equity_with_published_cutoff_falls_back_delayed_and_exits_zero(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    """When 1 US87 equity fails outright but published_cutoff exists and qqq_rotation is ready,
+    return delayed at published_cutoff (exit 0) so qqq_rotation can advance while us_x1_3 stays blocked;
+    benchmark failure or all-strategies-blocked still fails closed (exit 1).
+    """
+
+    import json
+    import sys
+    import scripts.data.resolve_formal_provider_cutoff as module
+
+    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(module, "PROBE_RETRY_DELAY_SECONDS", 0.0)
+
+    class DeadAaoiRouter(FakeRouter):
+        def fetch_daily_bars(self, *, symbol: str, **kwargs):
+            if symbol == "AAOI":
+                return RouterResponse(
+                    result=None,
+                    attempts=[
+                        RouterAttempt(
+                            provider="yfinance",
+                            ok=False,
+                            provider_symbol=symbol,
+                            error="empty data",
+                        )
+                    ],
+                )
+            self.frame = _frame("2026-11-19", "2026-11-20")
+            return super().fetch_daily_bars(symbol=symbol, **kwargs)
+
+    out_json = tmp_path / "readiness.json"
+    gh_out = tmp_path / "gh_output.txt"
+    monkeypatch.setattr(module, "build_hardened_router", lambda _market: DeadAaoiRouter(None))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "resolve_formal_provider_cutoff.py",
+            "--market",
+            "us",
+            "--requested-cutoff",
+            "2026-11-20",
+            "--seed-cutoff",
+            "2026-11-19",
+            "--published-cutoff",
+            "2026-11-19",
+            "--output",
+            str(out_json),
+            "--github-output",
+            str(gh_out),
+        ],
+    )
+    rc = module.main()
+    assert rc == 0
+
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["status"] == "delayed"
+    assert payload["effective_cutoff"] == "2026-11-19"
+    assert payload["published_cutoff"] == "2026-11-19"
+    assert payload["failed_symbols"] == ["AAOI"]
+    assert "AAOI" in str(payload["blocker"])
+    assert payload["strategy_cutoffs"]["qqq_rotation"]["status"] == "ready"
+    assert payload["strategy_cutoffs"]["qqq_rotation"]["effective_cutoff"] == "2026-11-20"
+    assert payload["strategy_cutoffs"]["us_x1_3"]["status"] == "blocked"
+    assert payload["strategy_cutoffs"]["us_x1_3"]["effective_cutoff"] is None
+    assert payload["strategy_cutoffs"]["us_x1_3"]["lagging_symbols"] == ["AAOI@missing"]
+
+    gh_text = gh_out.read_text(encoding="utf-8")
+    assert "provider_status=delayed\n" in gh_text
+    assert "effective_cutoff=2026-11-19\n" in gh_text
+
+    # Benchmark failure STILL exits 1 fail-closed even with published_cutoff set.
+    out_bench = tmp_path / "readiness_bench.json"
+    monkeypatch.setattr(module, "build_hardened_router", lambda _market: FakeRouter(None))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "resolve_formal_provider_cutoff.py",
+            "--market",
+            "us",
+            "--requested-cutoff",
+            "2026-11-20",
+            "--seed-cutoff",
+            "2026-11-19",
+            "--published-cutoff",
+            "2026-11-19",
+            "--output",
+            str(out_bench),
+        ],
+    )
+    assert module.main() == 1
+    bench_payload = json.loads(out_bench.read_text(encoding="utf-8"))
+    assert bench_payload["status"] == "blocked"
+    assert bench_payload["effective_cutoff"] is None
+
+    # All strategies blocked (AAOI + ^VXN both fail) STILL exits 1 fail-closed.
+    class DeadBothRouter(FakeRouter):
+        def fetch_daily_bars(self, *, symbol: str, **kwargs):
+            if symbol in {"AAOI", "^VXN"}:
+                return RouterResponse(
+                    result=None,
+                    attempts=[
+                        RouterAttempt(
+                            provider="yfinance",
+                            ok=False,
+                            provider_symbol=symbol,
+                            error="empty data",
+                        )
+                    ],
+                )
+            self.frame = _frame("2026-11-19", "2026-11-20")
+            return super().fetch_daily_bars(symbol=symbol, **kwargs)
+
+    out_both = tmp_path / "readiness_both.json"
+    monkeypatch.setattr(module, "build_hardened_router", lambda _market: DeadBothRouter(None))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "resolve_formal_provider_cutoff.py",
+            "--market",
+            "us",
+            "--requested-cutoff",
+            "2026-11-20",
+            "--seed-cutoff",
+            "2026-11-19",
+            "--published-cutoff",
+            "2026-11-19",
+            "--output",
+            str(out_both),
+        ],
+    )
+    assert module.main() == 1
+    both_payload = json.loads(out_both.read_text(encoding="utf-8"))
+    assert both_payload["status"] == "blocked"
+    assert both_payload["effective_cutoff"] is None

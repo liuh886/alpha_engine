@@ -124,6 +124,36 @@ profiles:
         accepted_statuses: ["ready", "partial"]
         minimum_coverage_ratio: 1.0
 
+  # US87 OHLCV-only multi-factor training profile.
+  # Uses governed US87 prices and corporate actions without requiring reported
+  # turnover or canonical SIP+OTC VWAP. VWAP-dependent factor families are
+  # explicitly excluded; full Alpha158 remains gated by us_selected_alpha158_v1.
+  us_selected_ohlcv_factors_v1:
+    market: "us"
+    candidate_pool_id: "us_selected_equities_v2"
+    candidate_pool_spec: "configs/research_universes/us_selected_equities_v2.yaml"
+    references: ["QQQ"]
+    factor_eligibility_boundary:
+      scope: "ohlcv_only"
+      vwap_required: false
+      vwap_dependent_factors_excluded: true
+      excluded_factor_families:
+        - "vwap_dependent"
+        - "reported_turnover_dependent"
+      allowed_price_fields:
+        - "open"
+        - "high"
+        - "low"
+        - "close"
+        - "volume"
+    required_components:
+      - component_id: "prices.us_selected_equities_v2"
+        accepted_statuses: ["ready"]
+        minimum_coverage_ratio: 1.0
+      - component_id: "corporate_actions.us_selected_equities_v2"
+        accepted_statuses: ["ready", "partial"]
+        minimum_coverage_ratio: 1.0
+
   us_selected_alpha158_v1:
     market: "us"
     candidate_pool_id: "us_selected_equities_v2"

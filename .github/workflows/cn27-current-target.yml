@@ -9,21 +9,10 @@ on:
       - "src/research/cn_27_current_target.py"
       - "tests/test_cn_27_current_target.py"
       - "configs/factor_libraries/strategy_inputs.yaml"
-  workflow_run:
-    workflows: [Reviewed Formal Backtest Refresh]
-    types: [completed]
+  # CN_27 V1.3 is contract-frozen through 2026-09-04 with dormant current
+  # operations (configs/models/cn_27_v1_3.yaml). Keep manual dispatch only so
+  # formal refreshes and main pushes do not produce noisy skipped runs.
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/cn27-current-target.yml"
-      - "scripts/run_cn_27_current_target.py"
-      - "src/research/cn_27_current_target.py"
-      - "src/governance/strategy_runtime_capabilities.py"
-      - "configs/strategies/registry.json"
-      - "configs/models/cn_27_v1_3.yaml"
-      - "configs/factor_libraries/strategy_inputs.yaml"
-      - "data/research/formal_model_runs/**"
 
 permissions:
   contents: write
@@ -34,10 +23,6 @@ concurrency:
 
 jobs:
   evaluate:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -93,7 +78,9 @@ jobs:
           echo "::group::cn_27 current target"
           due_file="artifacts/cn27-current-target/due.json"
           signal="artifacts/cn27-current-target/signal.json"
-          if ! uv run python scripts/run_cn_27_current_target.py due \
+          if [ -f artifacts/cn27-current-target/status.json ] && uv run python -c "import json,sys; d=json.load(open('artifacts/cn27-current-target/status.json')); sys.exit(0 if str(d.get('lifecycle_status','')).startswith('contract_frozen') and not d.get('current_target_available') else 1)"; then
+            echo "cn_27: contract-frozen and dormant; skipping current-target evaluation"
+          elif ! uv run python scripts/run_cn_27_current_target.py due \
             --formal-root data/research/formal_model_runs \
             --evidence-path data/research/market_evidence/cn/symbols/000300.json \
             --as-of "$as_of" \
