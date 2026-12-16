@@ -146,23 +146,32 @@ def build_brief() -> str:
     ledger_files = sorted(ledger_dir.glob("*.jsonl")) if ledger_dir.exists() else []
     if ledger_files:
         lines += [
-            "## 4. L3 Prospective Shadow Ledgers (A/B Control: Raw Quant vs. AI Risk-Veto)",
+            "## 4. L3 Prospective Shadow Ledgers (Cross-Sectional A/B vs. Asymmetric Event PK)",
             "",
-            "| Shadow Strategy | Group | Market | Entries | Latest As-Of | Exposure | VETO -> Backup | Entry SHA |",
+            "| Shadow Model | Style / Group | Market | Entries | Latest As-Of | Exposure | Notes / VETO -> Backup | Entry SHA |",
             "| --- | --- | --- | ---: | --- | ---: | --- | --- |",
         ]
+        asym_ledgers: list[dict[str, Any]] = []
         for lf in ledger_files:
             rows = [json.loads(x) for x in lf.read_text(encoding="utf-8").splitlines() if x.strip()]
             if not rows:
                 continue
             last = rows[-1]
             va = last.get("veto_audit") or {}
-            grp = "B (AI Veto)" if va.get("ab_group") == "B_ai_veto" else "A (Raw Quant)"
-            if va:
+            ep = last.get("event_positions") or {}
+            if ep:
+                grp = "Asymmetric Event"
+                act_n = len(ep.get("active_positions") or [])
+                trg_n = len(ep.get("fresh_triggers_today") or [])
+                sub = f"`{act_n}/10` slots, `{trg_n}` fresh today"
+                asym_ledgers.append(last)
+            elif va.get("ab_group") == "B_ai_veto":
+                grp = "Cross-Sec B (AI Veto)"
                 rem = ",".join(va.get("removed_vetoes") or []) or "none"
                 pro = ",".join(va.get("promoted_backups") or []) or "none"
                 sub = f"`-{rem}` -> `+{pro}`"
             else:
+                grp = "Cross-Sec A (Raw)"
                 sub = "—"
             lines.append(
                 f"| `{last['shadow_id']}` | {grp} | `{str(last['market']).upper()}` | {len(rows)} "
@@ -170,6 +179,41 @@ def build_brief() -> str:
                 f"| `{str(last['entry_sha256'])[:12]}` |"
             )
         lines.append("")
+
+        if asym_ledgers:
+            lines += [
+                "### Asymmetric Event Models — Active Positions & `2.5 ATR` Hard Stops",
+                "",
+            ]
+            for last in asym_ledgers:
+                ep = last.get("event_positions") or {}
+                active_pos = ep.get("active_positions") or []
+                fresh = ep.get("fresh_triggers_today") or []
+                lines.append(
+                    f"**`{last['shadow_id']}`** (`{last['as_of_date']}` | Exposure `{last['exposure_dial']*100:.0f}%` | Fresh Triggers: `{len(fresh)}`)"
+                )
+                if active_pos:
+                    lines += [
+                        "",
+                        "| Symbol | Entry Date | Entry Px | Hard Stop (2.5 ATR) | Latest Close | Unrealized | Held / Left |",
+                        "| --- | --- | ---: | ---: | ---: | ---: | :---: |",
+                    ]
+                    for p in active_pos:
+                        u_pct = _fmt_pct(p.get("unrealized_pct"))
+                        lines.append(
+                            f"| `{p['symbol']}` | `{p['entry_date']}` | {p['entry_price']:.2f} "
+                            f"| **{p['hard_stop_2_5atr']:.2f}** | {p.get('latest_close', 0.0):.2f} "
+                            f"| {u_pct} | {p['days_held']}d / {p['days_remaining']}d |"
+                        )
+                else:
+                    lines.append("- _No active positions (100% CASH waiting for pitch)._")
+                if fresh:
+                    f_str = ", ".join(
+                        f"`{x['symbol']}` (close {x['signal_close']:.2f}, est stop **{x['est_hard_stop_2_5atr']:.2f}**)"
+                        for x in fresh
+                    )
+                    lines.append(f"- **Fresh Triggers Today (Enter Next Open)**: {f_str}")
+                lines.append("")
 
     # 5. AI Risk-Veto Officer Alerts (latest dated memo)
     veto_files = sorted((ROOT / "artifacts/briefs").glob("ai_risk_veto_*.json"))
