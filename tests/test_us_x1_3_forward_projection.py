@@ -212,3 +212,56 @@ def test_correction_is_labelled_without_changing_settled_history(monkeypatch) ->
     assert [r for r in result["performance"]["report"] if not preview._is_provisional_mtm(r)] == historical
     assert all(r["retrospective_correction"] for r in result["performance"]["report"]
                if preview._is_provisional_mtm(r))
+
+
+def test_project_current_signal_accepts_delayed_signal_within_cutoff_and_rejects_out_of_bounds() -> None:
+    import pandas as pd
+    from src.artifacts.us_x1_3_preview import MODEL_ID, USX13PreviewError, _project_current_signal
+
+    names = [f"S{i:02d}" for i in range(15)]
+    weights = {name: 1.0 / 15.0 for name in names}
+    sectors = {name: "Tech" for name in names}
+    dates = ["2026-12-02", "2026-12-07", "2026-12-14"]
+    idx = pd.MultiIndex.from_product([pd.to_datetime(dates), names], names=["datetime", "instrument"])
+    panel = pd.DataFrame({"price": 100.0, "volume": 1000.0}, index=idx)
+
+    canonical = {
+        "model_version_id": MODEL_ID,
+        "signal_date": "2026-12-07",
+        "current_weights": weights,
+        "target_weights": weights,
+        "turnover_units": 0.0,
+        "fingerprint": "f" * 64,
+    }
+    signal, positions, trades = _project_current_signal(
+        canonical,
+        expected_signal_date="2026-12-02",
+        cutoff="2026-12-14",
+        calendar=dates,
+        sectors=sectors,
+        panel=panel,
+    )
+    assert signal["signal_date"] == "2026-12-07"
+    assert len(positions) == 15
+    assert len(trades) == 15
+
+    # Earlier than expected due session -> rejected
+    early = {**canonical, "signal_date": "2026-12-01"}
+    with pytest.raises(USX13PreviewError, match="out of bounds"):
+        _project_current_signal(
+            early, expected_signal_date="2026-12-02", cutoff="2026-12-14", calendar=dates, sectors=sectors, panel=panel
+        )
+
+    # Later than cutoff -> rejected
+    late = {**canonical, "signal_date": "2026-12-15"}
+    with pytest.raises(USX13PreviewError, match="out of bounds"):
+        _project_current_signal(
+            late, expected_signal_date="2026-12-02", cutoff="2026-12-14", calendar=dates, sectors=sectors, panel=panel
+        )
+
+    # Missing from provider calendar -> rejected
+    off_cal = {**canonical, "signal_date": "2026-12-06"}
+    with pytest.raises(USX13PreviewError, match="missing from provider calendar"):
+        _project_current_signal(
+            off_cal, expected_signal_date="2026-12-02", cutoff="2026-12-14", calendar=dates, sectors=sectors, panel=panel
+        )

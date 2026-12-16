@@ -350,14 +350,26 @@ def _project_current_signal(
     expected_signal_date: str,
     sectors: Mapping[str, str],
     panel: pd.DataFrame,
+    cutoff: str | None = None,
+    calendar: list[str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     if canonical_signal.get("model_version_id") != MODEL_ID:
         raise USX13PreviewError("US x1.3 forward signal model identity changed")
     signal_date = str(canonical_signal.get("signal_date") or "")
-    if signal_date != expected_signal_date:
-        raise USX13PreviewError(
-            f"US x1.3 forward signal date mismatch: {signal_date} != {expected_signal_date}"
-        )
+    if cutoff is None:
+        if signal_date != expected_signal_date:
+            raise USX13PreviewError(
+                f"US x1.3 forward signal date mismatch: {signal_date} != {expected_signal_date}"
+            )
+    else:
+        if not signal_date or signal_date < expected_signal_date or signal_date > cutoff:
+            raise USX13PreviewError(
+                f"US x1.3 forward signal date out of bounds: {signal_date} not in [{expected_signal_date}, {cutoff}]"
+            )
+        if calendar is not None and signal_date not in calendar:
+            raise USX13PreviewError(
+                f"US x1.3 forward signal date missing from provider calendar: {signal_date}"
+            )
     current = _weights(canonical_signal.get("current_weights"), label="canonical current")
     target = _weights(canonical_signal.get("target_weights"), label="canonical target")
     if len(current) != 15 or len(target) != 15:
@@ -813,6 +825,8 @@ def build_plan(
             expected_signal_date=due_signal,
             sectors=sectors,
             panel=panel,
+            cutoff=cutoff,
+            calendar=calendar,
         )
         signals.append(current_signal)
         positions.extend(current_positions)
