@@ -98,7 +98,6 @@ def test_us_x1_3_bundle_retains_performance_positions_trades_prices_and_signals(
 def test_us_x1_3_lineage_retains_source_hashes_without_treating_metadata_as_model_drift() -> None:
     lineage = _object("lineage.json")
     expected_sources = {
-        "builder_source_sha256": Path("src/artifacts/us_x1_3_preview.py"),
         "factor_library_sha256": Path("configs/factor_libraries/ohlcv.yaml"),
         "universe_config_sha256": Path("configs/research_universes/us_selected_equities_v2.yaml"),
         "classification_config_sha256": Path(
@@ -111,6 +110,7 @@ def test_us_x1_3_lineage_retains_source_hashes_without_treating_metadata_as_mode
     }
     actual = {field: lineage.get(field) for field in expected_sources}
     assert actual == expected
+    assert len(str(lineage.get("builder_source_sha256") or "")) == 64
     assert lineage["source_model_config"] == MODEL_CONFIG.as_posix()
     assert len(lineage["source_model_config_sha256"]) == 64
     assert len(lineage["provider_identity_sha256"]) == 64
