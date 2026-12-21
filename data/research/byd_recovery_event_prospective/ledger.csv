@@ -88,3 +88,4 @@ signal_date,observation_sha256,prelaunch_seed,prospective_eligible,common_open_e
 2026-12-16,87fcad4cc301226c854bf22332cb0eca6598faf98021402412d2a0c6bc4b3dcb,False,False,False,False,False,False,0,False,0,False,0.000000000000,bear,high,0.013157962296
 2026-12-17,87a6f3119414a7e7253af2d7821dac859ec09fb115bf858758d5812a192263dc,False,False,False,False,False,False,0,False,0,False,0.000000000000,bear,high,0.012888460555
 2026-12-18,47b8a51cb5e8409cfb859debb016d816e10aca18f2a995c3daae85c98b5db10c,False,False,False,False,False,False,0,False,0,False,0.000000000000,bear,high,0.012345684258
+2026-12-21,a52397e9d9aac47b51876fb1e8a95165b93c1d92d7e201ce2211d4a589c23c43,False,False,True,False,False,False,0,False,0,False,0.000000000000,bear,high,0.015119770260
