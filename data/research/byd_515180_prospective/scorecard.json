@@ -2,19 +2,19 @@
   "completed_defense_episode_count": 0,
   "cumulative_cost_scenarios_bps": {
     "20": {
-      "candidate_incremental_return": 0.004331666057129979,
+      "candidate_incremental_return": 0.0058175203451817925,
       "strategy_returns": {
-        "byd_v1_cash": -0.11109658328911465,
-        "fixed_75_25": -0.10724615053088127,
-        "v1_dividend_75_25": -0.10724615053088127
+        "byd_v1_cash": -0.12541974672320477,
+        "fixed_75_25": -0.1203318583062728,
+        "v1_dividend_75_25": -0.1203318583062728
       }
     },
     "40": {
-      "candidate_incremental_return": 0.0033438604393063454,
+      "candidate_incremental_return": 0.004828253322463061,
       "strategy_returns": {
-        "byd_v1_cash": -0.11374008325073381,
-        "fixed_75_25": -0.11077655377617301,
-        "v1_dividend_75_25": -0.11077655377617301
+        "byd_v1_cash": -0.12802065118875938,
+        "fixed_75_25": -0.12381051400074228,
+        "v1_dividend_75_25": -0.12381051400074228
       }
     }
   },
@@ -22,7 +22,7 @@
   "market_states": [
     "bear"
   ],
-  "observation_count": 93,
+  "observation_count": 94,
   "prospective_days": 133,
   "prospective_eligible_observation_count": 12,
   "re_evaluation_gate": {
