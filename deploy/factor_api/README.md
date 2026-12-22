@@ -61,11 +61,23 @@ uv run --frozen python -m scripts.generate_factor_result `
   --computed-at 2026-12-21T23:00:00Z --published-at 2026-12-21T23:05:00Z `
   --store-root artifacts/factor_results
 
-# 2. Optional second factor proves reuse with no new route/scheduler/calculator
+# 2. Other allowlisted factors reuse the same routes/store/calculator dispatch
 uv run --frozen python -m scripts.generate_factor_result `
   --factor-id ohlcv.momentum.ret_3d --version 1.0 `
   --pool us_selected_equities_v2 --as-of 2026-12-21 `
   --source synthetic --fixture tests/fixtures/factor_api/synthetic_ret5d_us_pool.json `
+  --computed-at 2026-12-21T23:00:00Z --published-at 2026-12-21T23:05:00Z `
+  --store-root artifacts/factor_results
+uv run --frozen python -m scripts.generate_factor_result `
+  --factor-id ohlcv.volatility.std_ret_20d --version 1.0 `
+  --pool us_selected_equities_v2 --as-of 2026-12-21 `
+  --source synthetic --fixture tests/fixtures/factor_api/synthetic_volatility_volume_us_pool.json `
+  --computed-at 2026-12-21T23:00:00Z --published-at 2026-12-21T23:05:00Z `
+  --store-root artifacts/factor_results
+uv run --frozen python -m scripts.generate_factor_result `
+  --factor-id ohlcv.liquidity.volume_vs_ma_20d --version 1.0 `
+  --pool us_selected_equities_v2 --as-of 2026-12-21 `
+  --source synthetic --fixture tests/fixtures/factor_api/synthetic_volatility_volume_us_pool.json `
   --computed-at 2026-12-21T23:00:00Z --published-at 2026-12-21T23:05:00Z `
   --store-root artifacts/factor_results
 
@@ -94,11 +106,12 @@ caller explicitly passes `allow_stale=true`.
 
 ## Daily update integration (template only — do not add a workflow)
 
-The repository workflow budget is **25/25** (`.github/ci-policy.json`); this
-slice adds no workflow. After an authorized deployment review, attach a bounded
-step to the **existing** workflow that already refreshes the selected-pool US87
-data (do not reuse the formal four-strategy data path as a substitute unless it
-genuinely produces the US87 governed slice):
+The repository workflow budget is **16/16** after workflow convergence
+(`.github/ci-policy.json`); this slice adds no workflow. After an authorized
+deployment review, attach a bounded step to the **existing** workflow that
+already refreshes the selected-pool US87 data (do not reuse the formal
+four-strategy data path as a substitute unless it genuinely produces the US87
+governed slice):
 
 ```yaml
 # TEMPLATE ONLY — requires Owner authorization, workflow review and private

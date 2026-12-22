@@ -28,7 +28,10 @@ from src.factors.ohlcv_results import (
     FactorComputationBlocked,
     build_governed_factor_result,
     build_synthetic_factor_result,
+    compute_cross_sectional_factor,
     compute_cross_sectional_momentum,
+    compute_cross_sectional_return_volatility,
+    compute_cross_sectional_volume_ratio,
     resolve_factor_definition,
 )
 
@@ -36,6 +39,10 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST_PATH = ROOT / "configs/factor_api/publication_allowlist.json"
 SCHEDULE_PATH = ROOT / "configs/factor_api/market_schedule.json"
 FIXTURE = ROOT / "tests/fixtures/factor_api/synthetic_ret5d_us_pool.json"
+FIXTURE_VOLUME = ROOT / "tests/fixtures/factor_api/synthetic_volatility_volume_us_pool.json"
+FACTOR_VOLATILITY = "ohlcv.volatility.std_ret_20d"
+FACTOR_VOLUME = "ohlcv.liquidity.volume_vs_ma_20d"
+NEW_FACTORS = (FACTOR_VOLATILITY, FACTOR_VOLUME)
 SESSIONS_1221 = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21"]
 SESSIONS_1218 = ["2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
 
@@ -93,11 +100,14 @@ def _synthetic_result(
     hints: dict | None = None,
 ) -> dict:
     if fixture is None:
-        sessions = SESSIONS_1221 if as_of == "2026-12-21" else SESSIONS_1218
-        fixture = _fixture_variant(
-            tmp_path, sessions=sessions, fixture_id=f"fixture_{as_of.replace('-', '')}",
-            modify=modify, hints=hints,
-        )
+        if factor_id in NEW_FACTORS:
+            fixture = FIXTURE_VOLUME
+        else:
+            sessions = SESSIONS_1221 if as_of == "2026-12-21" else SESSIONS_1218
+            fixture = _fixture_variant(
+                tmp_path, sessions=sessions, fixture_id=f"fixture_{as_of.replace('-', '')}",
+                modify=modify, hints=hints,
+            )
     return build_synthetic_factor_result(
         root=ROOT,
         factor_id=factor_id,
@@ -230,6 +240,105 @@ def test_computation_blocks_invalid_inputs():
         _definition("ohlcv.momentum.ret_10d")
 
 
+def test_twenty_day_return_volatility_and_volume_ratio_formulas_are_deterministic() -> None:
+    from statistics import stdev
+
+    sessions = json.loads(FIXTURE_VOLUME.read_text(encoding="utf-8"))["sessions"]
+    vol_definition, vol_meta = _definition(FACTOR_VOLATILITY)
+    assert vol_meta["kind"] == "return_std"
+    assert vol_meta["window"] == 20 and vol_meta["required_positions"] == 21
+    assert vol_meta["required_price_positions"] == 21
+    assert vol_meta["unit"] == "decimal_return_std"
+    closes = {
+        "ALPHA": dict(zip(sessions, [100.0 if index % 2 == 0 else 110.0 for index in range(21)])),
+        "FLAT": dict(zip(sessions, [100.0] * 21)),
+        "TREND": dict(zip(sessions, [100.0 + index for index in range(21)])),
+    }
+    vol = compute_cross_sectional_return_volatility(
+        definition=vol_definition,
+        pool_symbols=["ALPHA", "FLAT", "TREND"],
+        sessions=sessions,
+        closes=closes,
+    )
+    alpha_returns = [110.0 / 100.0 - 1.0 if index % 2 == 0 else 100.0 / 110.0 - 1.0 for index in range(20)]
+    vol_rows = {row["symbol"]: row for row in vol["rows"]}
+    assert vol_rows["ALPHA"]["value"] == round(stdev(alpha_returns), 12)
+    assert vol_rows["ALPHA"]["rank_desc"] == 1
+    assert vol_rows["FLAT"]["value"] == 0.0
+    assert vol_rows["FLAT"]["rank_desc"] == 3
+    assert vol_rows["TREND"]["rank_desc"] == 2
+    assert vol["unit"] == "decimal_return_std"
+    assert vol["required_positions"] == 21
+
+    volume_definition, volume_meta = _definition(FACTOR_VOLUME)
+    assert volume_meta["kind"] == "volume_ratio"
+    assert volume_meta["field"] == "volume" and volume_meta["window"] == 20
+    assert volume_meta["required_positions"] == 20
+    assert volume_meta["unit"] == "decimal_ratio_delta"
+    volume_sessions = sessions[-20:]
+    volumes = {
+        "HIGH": dict(zip(volume_sessions, [100.0] * 19 + [150.0])),
+        "ZERO": dict(zip(volume_sessions, [100.0] * 20)),
+        "LOW": dict(zip(volume_sessions, [100.0] * 19 + [50.0])),
+    }
+    volume = compute_cross_sectional_volume_ratio(
+        definition=volume_definition,
+        pool_symbols=["HIGH", "ZERO", "LOW"],
+        sessions=volume_sessions,
+        volumes=volumes,
+    )
+    volume_rows = {row["symbol"]: row for row in volume["rows"]}
+    expected_high = round(150.0 / ((19 * 100.0 + 150.0) / 20.0) - 1.0, 12)
+    expected_low = round(50.0 / ((19 * 100.0 + 50.0) / 20.0) - 1.0, 12)
+    assert volume_rows["HIGH"]["value"] == expected_high
+    assert volume_rows["ZERO"]["value"] == 0.0
+    assert volume_rows["LOW"]["value"] == expected_low
+    assert [volume_rows[symbol]["rank_desc"] for symbol in ("HIGH", "ZERO", "LOW")] == [1, 2, 3]
+
+
+def test_new_factors_use_same_missing_history_and_no_forward_fill_rules() -> None:
+    sessions = json.loads(FIXTURE_VOLUME.read_text(encoding="utf-8"))["sessions"]
+    vol_definition, _ = _definition(FACTOR_VOLATILITY)
+    gap_closes = dict(zip(sessions, [100.0 + index for index in range(21)]))
+    gap_closes.pop(sessions[5])
+    short_closes = dict(zip(sessions[10:], [100.0 + index for index in range(11)]))
+    vol = compute_cross_sectional_return_volatility(
+        definition=vol_definition,
+        pool_symbols=["GAP", "SHORT", "SUSP", "OK"],
+        sessions=sessions,
+        closes={
+            "GAP": gap_closes,
+            "SHORT": short_closes,
+            "SUSP": dict(zip(sessions, [100.0] * 21)),
+            "OK": dict(zip(sessions, [100.0 + index for index in range(21)])),
+        },
+        hints={"SUSP": {"status": "suspended"}},
+    )
+    vol_rows = {row["symbol"]: row for row in vol["rows"]}
+    assert vol_rows["GAP"]["reason"] == "missing_data"
+    assert vol_rows["SHORT"]["reason"] == "insufficient_history"
+    assert vol_rows["SUSP"]["reason"] == "suspended"
+    assert vol_rows["OK"]["value"] is not None
+    assert vol["coverage"]["eligible"] == 3 and vol["coverage"]["valid"] == 1
+
+    volume_definition, _ = _definition(FACTOR_VOLUME)
+    volume_sessions = sessions[-20:]
+    zero_volumes = dict(zip(volume_sessions, [100.0] * 20))
+    zero_volumes[volume_sessions[3]] = 0.0
+    volume = compute_cross_sectional_volume_ratio(
+        definition=volume_definition,
+        pool_symbols=["ZERO", "OK"],
+        sessions=volume_sessions,
+        volumes={
+            "ZERO": zero_volumes,
+            "OK": dict(zip(volume_sessions, [100.0] * 20)),
+        },
+    )
+    volume_rows = {row["symbol"]: row for row in volume["rows"]}
+    assert volume_rows["ZERO"]["reason"] == "missing_data"
+    assert volume_rows["OK"]["value"] == 0.0
+
+
 def test_synthetic_fixture_covers_exact_pool_and_accepts_second_factor_reuse(tmp_path: Path):
     result = _synthetic_result(tmp_path)
     rows = {row["symbol"]: row for row in result["rows"]}
@@ -244,6 +353,43 @@ def test_synthetic_fixture_covers_exact_pool_and_accepts_second_factor_reuse(tmp
     assert second["lag"] == 3 and second["sessions"] == SESSIONS_1221[-4:]
     assert len(second["rows"]) == 87
     assert second["coverage"]["valid"] == 87
+
+
+def test_synthetic_volatility_and_volume_samples_reuse_pool_and_routes(tmp_path: Path):
+    store = _store(tmp_path)
+    volatility = _synthetic_result(tmp_path, factor_id=FACTOR_VOLATILITY)
+    volume = _synthetic_result(tmp_path, factor_id=FACTOR_VOLUME)
+    assert volatility["kind"] == "return_std" and volatility["required_positions"] == 21
+    assert len(volatility["sessions"]) == 21
+    assert volatility["coverage"] == {"total": 87, "eligible": 87, "valid": 87, "excluded": {}}
+    vol_rows = {row["symbol"]: row for row in volatility["rows"]}
+    assert vol_rows["MSFT"]["rank_desc"] == 1
+    assert vol_rows["NVDA"]["rank_desc"] == 2.5 and vol_rows["GOOGL"]["rank_desc"] == 2.5
+    assert vol_rows["AAPL"]["rank_desc"] == 4
+    assert vol_rows["AMZN"]["rank_desc"] == 5
+    assert vol_rows["AAOI"]["value"] == 0.0 and vol_rows["AAOI"]["rank_desc"] == 46.5
+
+    assert volume["kind"] == "volume_ratio" and volume["required_positions"] == 20
+    assert len(volume["sessions"]) == 20
+    assert volume["coverage"] == {"total": 87, "eligible": 87, "valid": 87, "excluded": {}}
+    volume_rows = {row["symbol"]: row for row in volume["rows"]}
+    assert volume_rows["MSFT"] == {
+        "symbol": "MSFT", "value": 0.904761904762, "rank_desc": 1, "reason": None
+    }
+    assert volume_rows["AAPL"] == {
+        "symbol": "AAPL", "value": 0.463414634146, "rank_desc": 2, "reason": None
+    }
+    assert volume_rows["NVDA"]["rank_desc"] == 3.5 and volume_rows["GOOGL"]["rank_desc"] == 3.5
+    assert volume_rows["AMZN"]["value"] == -0.487179487179
+    assert volume_rows["AMZN"]["rank_desc"] == 87
+
+    for factor_id in NEW_FACTORS:
+        published = _publish(store, tmp_path, factor_id=factor_id)
+        assert published["status"] == "published"
+        assert published["snapshot_id"].startswith(f"{factor_id}__1.0__")
+        assert len(store.list_receipts(factor_id, "1.0", "us_selected_equities_v2")) == 1
+    again = _publish(store, tmp_path, factor_id=FACTOR_VOLATILITY)
+    assert again["status"] == "already_published"
 
 
 def test_governed_slice_plumbing_maps_lifecycle_and_locks_inputs(monkeypatch, tmp_path: Path):
@@ -340,6 +486,26 @@ def test_governed_real_local_slice_is_qualified_or_blocked(monkeypatch):
         "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"
     ]
     assert len(result["rows"]) == 87
+
+
+def test_governed_real_local_slice_supports_volatility_and_volume_samples():
+    for factor_id, required_positions in (
+        (FACTOR_VOLATILITY, 21),
+        (FACTOR_VOLUME, 20),
+    ):
+        try:
+            result = build_governed_factor_result(
+                root=ROOT, factor_id=factor_id, factor_version="1.0",
+                pool_id="us_selected_equities_v2", as_of="2026-11-19",
+            )
+        except FactorComputationBlocked as exc:
+            assert exc.reasons
+            continue
+        assert len(result["sessions"]) == required_positions
+        assert result["coverage"]["total"] == 87
+        assert result["coverage"]["valid"] >= 80
+        assert result["coverage_ratio"] >= 0.95
+        assert len(result["rows"]) == 87
 
 
 def test_validate_entry_rejects_tampered_allowlist_hashes():

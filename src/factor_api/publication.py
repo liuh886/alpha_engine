@@ -310,6 +310,20 @@ def build_documents(
         )
     )
     definition_meta = dict(result["definition"])
+    params: dict[str, object] = {
+        "kind": result["kind"],
+        "field": result["field"],
+        "required_positions": int(result["required_positions"]),
+        "sessions": list(result["sessions"]),
+        "price_mode": source.get("price_mode"),
+        "lifecycle_mask_mode": source.get("lifecycle_mask_mode"),
+        "min_coverage_ratio": float(entry["min_coverage_ratio"]),
+        "rank_method": result["rank_method"],
+        "unit": entry["unit"],
+    }
+    for key in ("lag", "window", "required_price_positions", "required_volume_positions"):
+        if key in result:
+            params[key] = int(result[key])
     manifest = {
         "schema_version": MANIFEST_SCHEMA,
         "snapshot_id": snapshot_id,
@@ -335,16 +349,7 @@ def build_documents(
         },
         "references": references,
         "source": source,
-        "params": {
-            "lag": int(result["lag"]),
-            "required_price_positions": int(result["required_price_positions"]),
-            "sessions": list(result["sessions"]),
-            "price_mode": source.get("price_mode"),
-            "lifecycle_mask_mode": source.get("lifecycle_mask_mode"),
-            "min_coverage_ratio": float(entry["min_coverage_ratio"]),
-            "rank_method": result["rank_method"],
-            "unit": entry["unit"],
-        },
+        "params": params,
         "known_time": {"as_of": as_of, "available_at": iso_z(available_at)},
         "compute_time": {"computed_at": iso_z(computed_at)},
         "code": dict(code_info),

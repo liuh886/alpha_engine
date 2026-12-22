@@ -30,8 +30,11 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST_PATH = ROOT / "configs/factor_api/publication_allowlist.json"
 SCHEDULE_PATH = ROOT / "configs/factor_api/market_schedule.json"
 FIXTURE = ROOT / "tests/fixtures/factor_api/synthetic_ret5d_us_pool.json"
+FIXTURE_VOLUME = ROOT / "tests/fixtures/factor_api/synthetic_volatility_volume_us_pool.json"
 FACTOR_5D = "ohlcv.momentum.ret_5d"
 FACTOR_3D = "ohlcv.momentum.ret_3d"
+FACTOR_VOLATILITY = "ohlcv.volatility.std_ret_20d"
+FACTOR_VOLUME = "ohlcv.liquidity.volume_vs_ma_20d"
 POOL = "us_selected_equities_v2"
 SESSIONS_1221 = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21"]
 SESSIONS_1218 = ["2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
@@ -149,6 +152,8 @@ def _policy(
                 "allowed_factors": [
                     {"factor_id": FACTOR_5D, "factor_version": "1.0"},
                     {"factor_id": FACTOR_3D, "factor_version": "1.0"},
+                    {"factor_id": FACTOR_VOLATILITY, "factor_version": "1.0"},
+                    {"factor_id": FACTOR_VOLUME, "factor_version": "1.0"},
                 ],
                 "revoked": owner_revoked,
             },
@@ -259,7 +264,9 @@ def test_http_auth_listing_visibility_and_headers(tmp_path: Path):
     _publish(h.store, tmp_path)
     status, headers, body = h.request("/v1/factors", token="owner-token")
     assert status == 200
-    assert {row["factor_id"] for row in body["factors"]} == {FACTOR_5D, FACTOR_3D}
+    assert {row["factor_id"] for row in body["factors"]} == {
+        FACTOR_5D, FACTOR_3D, FACTOR_VOLATILITY, FACTOR_VOLUME
+    }
     assert headers["cache-control"] == "private, no-store"
     assert headers["x-content-type-options"] == "nosniff"
     assert "file" not in json.dumps(body).lower() and "sha256" not in json.dumps(body)
@@ -292,13 +299,15 @@ def test_http_auth_listing_visibility_and_headers(tmp_path: Path):
     )
     assert status == 400 and body["error"]["code"] == "token_in_url_forbidden"
 
-    # Visibility/forbidden: limited token cannot read ret_3d.
+    # Visibility/forbidden: limited token cannot read ret_3d or the new samples.
     h.set_policy(_policy())
-    status, _, body = h.request(
-        f"/v1/factors/{FACTOR_3D}/latest", f"version=1.0&pool={POOL}", token="limited-token"
-    )
-    assert status == 403 and body["error"]["code"] == "forbidden"
-    assert "rows" not in body
+    for forbidden_factor in (FACTOR_3D, FACTOR_VOLATILITY, FACTOR_VOLUME):
+        status, _, body = h.request(
+            f"/v1/factors/{forbidden_factor}/latest", f"version=1.0&pool={POOL}",
+            token="limited-token",
+        )
+        assert status == 403 and body["error"]["code"] == "forbidden"
+        assert "rows" not in body
 
     status, _, body = h.request("/unknown")
     assert status == 404
@@ -307,6 +316,41 @@ def test_http_auth_listing_visibility_and_headers(tmp_path: Path):
     status, _, body = h.request("/health", token=None)
     assert status == 200 and body["status"] == "ok"
     assert "fresh" not in json.dumps(body) and "stale" not in json.dumps(body)
+
+
+def test_http_latest_serves_volatility_and_volume_with_existing_route(tmp_path: Path):
+    h = Harness(tmp_path)
+    for factor_id, symbol, expected_value, expected_rank, expected_unit in (
+        (FACTOR_VOLATILITY, "MSFT", 0.097934297244, 1, "decimal_return_std"),
+        (FACTOR_VOLUME, "AAPL", 0.463414634146, 2, "decimal_ratio_delta"),
+    ):
+        result = build_synthetic_factor_result(
+            root=ROOT, factor_id=factor_id, factor_version="1.0", pool_id=POOL,
+            market="us", fixture_path=FIXTURE_VOLUME,
+        )
+        publish_snapshot(
+            h.store,
+            root=ROOT,
+            entry=_entry(factor_id),
+            result=result,
+            schedule=MarketSchedule.from_file(SCHEDULE_PATH),
+            computed_at_utc="2026-12-21T22:45:00Z",
+            published_at_utc="2026-12-21T23:00:00Z",
+            correction_reason=None,
+        )
+        status, headers, body = h.request(
+            f"/v1/factors/{factor_id}/latest",
+            f"version=1.0&pool={POOL}&symbol={symbol}",
+        )
+        assert status == 200
+        assert body["factor_id"] == factor_id
+        assert body["unit"] == expected_unit
+        assert body["coverage"]["total"] == 87 and body["coverage"]["valid"] == 87
+        assert len(body["rows"]) == 1
+        assert body["rows"][0]["symbol"] == symbol
+        assert body["rows"][0]["value"] == expected_value
+        assert body["rows"][0]["rank_desc"] == expected_rank
+        assert headers["cache-control"] == "private, no-store"
 
 
 def test_http_freshness_deadline_cross_weekend_stale_and_allow_stale(tmp_path: Path):

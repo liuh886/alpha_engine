@@ -1,0 +1,20 @@
+{
+ "approval_id": "approve-private-descriptive-ohlcv_volatility_std_ret_20d_v1_0-20261223",
+ "approved_at_utc": "2026-12-23T00:00:00Z",
+ "approved_by": "owner",
+ "audience": [
+  "owner_private"
+ ],
+ "data_classification": "descriptive_private_only",
+ "definition_hash": "62ce273ab190b76bed0fee82d3ebedb6f0639b609984dbe2192911a92cf999d9",
+ "factor_id": "ohlcv.volatility.std_ret_20d",
+ "factor_version": "1.0",
+ "market": "us",
+ "pool_id": "us_selected_equities_v2",
+ "pool_version": "a80030e3410f38ab29add7da4a93093221f5cbaaa2c5e76c0ed5e854837e435a",
+ "research_only": true,
+ "research_receipt_sha256": "2cd950c219163beaff7bc88ab219fa3c6ac9d4bdc98640a092d5f951b590b654",
+ "schema_version": "factor_publication_approval_v1",
+ "scope": "Local private descriptive sample; no third-party distribution; not alpha evidence.",
+ "trade_ready": false
+}
