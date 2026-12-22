@@ -21,6 +21,11 @@ from pathlib import Path
 from typing import Any
 
 from src.research.cloud_exchange import ExchangeError
+from src.research.research_protocol import (
+    ResearchProtocolError,
+    protocol_sha256,
+    validate_research_protocol,
+)
 from src.research.v5_isolated_staging import verify_stage
 
 SHA = re.compile(r"[0-9a-f]{64}")
@@ -319,6 +324,19 @@ def plan(spec: dict, data_root: Path | None = None) -> dict[str, Any]:
             base.get("cost_bps", -1) < 0 or base.get("slippage_bps", -1) < 0 or
             base.get("features") != list(DEFAULT_XGB_CONFIG.features)):
         raise ExchangeError("invalid benchmark/cost/feature contract")
+    protocol_raw = spec.get("research_protocol")
+    if protocol_raw is None:
+        raise ExchangeError("research_protocol is required to freeze a batch before planning")
+    try:
+        protocol = validate_research_protocol(protocol_raw)
+    except ResearchProtocolError as exc:
+        raise ExchangeError(f"invalid research_protocol: {exc}") from None
+    if (protocol["sample"]["market"] != base["market"] or
+            protocol["sample"]["pool_id"] != base["pool_id"]):
+        raise ExchangeError("research_protocol market or pool differs from the frozen study")
+    if protocol["sample"]["as_of_cutoff"] != base["as_of_cutoff"]:
+        raise ExchangeError("research_protocol as_of_cutoff differs from the frozen study")
+    holdout = protocol["sample"].get("holdout")
     folds = spec.get("validation_folds")
     if not isinstance(folds, list) or not folds or len(folds) > 8:
         raise ExchangeError("1..8 explicitly frozen chronological folds required")
@@ -336,6 +354,10 @@ def plan(spec: dict, data_root: Path | None = None) -> dict[str, Any]:
             raise ExchangeError("out-of-range or overlapping train/validation dates")
         if i and folds[i - 1]["test_end"] >= fold["test_start"]:
             raise ExchangeError("validation windows overlap")
+        if isinstance(holdout, dict) and not (
+            fold["test_end"] < holdout["start"] or fold["test_start"] > holdout["end"]
+        ):
+            raise ExchangeError("validation windows overlap the reserved untouched holdout")
     search = spec.get("search_space")
     if not isinstance(search, dict) or not search or set(search) - ALLOWED_PARAMS:
         raise ExchangeError("unsupported search dimension")
@@ -358,6 +380,8 @@ def plan(spec: dict, data_root: Path | None = None) -> dict[str, Any]:
     if (not isinstance(max_trials, int) or isinstance(max_trials, bool)
             or not 1 <= max_trials <= 100):
         raise ExchangeError("explicit max_trials must be between 1 and 100")
+    if max_trials > protocol["maximum_trials"]:
+        raise ExchangeError("batch max_trials exceeds the pre-registered research_protocol maximum_trials")
     if data_root is not None:
         root_doc = verify_stage(data_root)
         if (root_doc["bundle_manifest_sha256"] != spec["v5_bundle_manifest_sha256"] or
@@ -386,6 +410,8 @@ def plan(spec: dict, data_root: Path | None = None) -> dict[str, Any]:
             "runner_git_sha": spec["runner_git_sha"],
             "data": {"v5_bundle_manifest_sha256": spec["v5_bundle_manifest_sha256"],
                      "history_archive_sha256": spec["history_archive_sha256"]},
+            "research_protocol": protocol,
+            "protocol_sha256": protocol_sha256(protocol),
             "role": "validation_search_only", "trial_count": len(trials),
             "trials": trials, "trade_ready": False, "pit_certified": False,
             "research_only": True}
@@ -510,6 +536,16 @@ def execute(*, batch_spec: Path, data_root: Path, output_root: Path,
         else:
             failed_in_sequence = 0
     pending = len(eligible_trials) - completed - new
+    trial_outcomes = []
+    for entry in eligible_trials:
+        result_path = path / "trials" / entry["trial_id"] / "trial-result.json"
+        if result_path.exists():
+            receipt = json.loads(result_path.read_text(encoding="utf-8"))
+            trial_outcomes.append(
+                {"trial_id": entry["trial_id"], "status": receipt.get("study_status", "unknown")}
+            )
+        else:
+            trial_outcomes.append({"trial_id": entry["trial_id"], "status": "pending"})
     return {"status": ("BATCH_PARTIAL_CHECKPOINT_READY" if pending else
                        "BATCH_EXECUTED_RESEARCH_ONLY"), "batch_id": batch["batch_id"],
             "trials": len(eligible_trials), "campaign_trials": len(batch["trials"]),
@@ -518,6 +554,8 @@ def execute(*, batch_spec: Path, data_root: Path, output_root: Path,
             "recovered_completed_trials": recovered,
             "stop_reason": stop_reason if pending else "complete",
             "elapsed_seconds": time.perf_counter() - invocation_start,
+            "protocol_sha256": batch.get("protocol_sha256"),
+            "trial_outcomes": trial_outcomes,
             "review_status": "incoming_unreviewed",
             "trade_ready": False, "pit_certified": False}
 

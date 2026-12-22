@@ -12,6 +12,7 @@ are research artifacts, never source-of-truth market data or trading signals.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -19,6 +20,8 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
+from src.research.research_protocol import protocol_sha256, validate_research_protocol
+from src.research.trial_registry import record_trial_attempt
 from src.research.walkforward.contracts import WalkForwardConfig, WalkForwardFold
 from src.research.walkforward.pipeline import DEFAULT_WALK_FORWARD_CONFIG
 
@@ -55,6 +58,7 @@ class CrossSectionalXGBConfig:
     xgb_params: dict[str, Any]
     features: tuple[str, ...] = ("return_5d", "return_20d", "volatility_20d", "volume_ratio_20d")
     model_family: str = "xgboost"
+    research_protocol: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         result = {
@@ -79,6 +83,8 @@ class CrossSectionalXGBConfig:
         }
         if self.model_family != "xgboost":
             result["model_family"] = self.model_family
+        if self.research_protocol is not None:
+            result["research_protocol"] = self.research_protocol
         return result
 
 
@@ -99,9 +105,10 @@ class FactorExplorationConfig:
     as_of_cutoff: str
     factors: tuple[str, ...] = ("momentum_20", "volatility_20", "volume_ratio_20")
     forward_horizon: int = 5
+    research_protocol: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "study_id": self.study_id,
             "hypothesis_name": self.hypothesis_name,
             "hypothesis_description": self.hypothesis_description,
@@ -116,6 +123,9 @@ class FactorExplorationConfig:
             "factors": list(self.factors),
             "forward_horizon": self.forward_horizon,
         }
+        if self.research_protocol is not None:
+            result["research_protocol"] = self.research_protocol
+        return result
 
 
 @dataclass(frozen=True)
@@ -135,9 +145,10 @@ class AShareRDIConfig:
     as_of_cutoff: str
     horizons: tuple[int, ...]
     event: dict[str, Any] | None
+    research_protocol: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "study_id": self.study_id,
             "hypothesis_name": self.hypothesis_name,
             "hypothesis_description": self.hypothesis_description,
@@ -152,6 +163,9 @@ class AShareRDIConfig:
             "horizons": list(self.horizons),
             "event": self.event,
         }
+        if self.research_protocol is not None:
+            result["research_protocol"] = self.research_protocol
+        return result
 
 
 DEFAULT_XGB_CONFIG = CrossSectionalXGBConfig(
@@ -336,10 +350,12 @@ def _as_json(path: Path) -> dict[str, Any]:
 def load_study_spec(path: Path) -> WalkForwardConfig | CrossSectionalXGBConfig | FactorExplorationConfig | AShareRDIConfig:
     """Validate and deserialize an editable research study specification."""
     raw = _as_json(path)
+    protocol_raw = raw.pop("research_protocol", None)
+    protocol = validate_research_protocol(protocol_raw) if protocol_raw is not None else None
     study_id = raw.get("study_id")
 
     if study_id == DEFAULT_WALK_FORWARD_CONFIG.study_id:
-        allowed = {f.name for f in fields(WalkForwardConfig)}
+        allowed = {f.name for f in fields(WalkForwardConfig)} - {"research_protocol"}
         if set(raw) != allowed:
             raise ResearchStudyError(f"study fields mismatch: missing={sorted(allowed - set(raw))}, "
                                      f"unknown={sorted(set(raw) - allowed)}")
@@ -387,10 +403,11 @@ def load_study_spec(path: Path) -> WalkForwardConfig | CrossSectionalXGBConfig |
             cost_bps=float(raw["cost_bps"]),
             slippage_bps=float(raw["slippage_bps"]),
             param_grid={k: tuple(v) for k, v in raw["param_grid"].items()},
+            research_protocol=protocol,
         )
 
     elif study_id == DEFAULT_XGB_CONFIG.study_id:
-        allowed = {f.name for f in fields(CrossSectionalXGBConfig)}
+        allowed = {f.name for f in fields(CrossSectionalXGBConfig)} - {"research_protocol"}
         if set(raw) not in (allowed, allowed - {"model_family"}):
             raise ResearchStudyError(f"study fields mismatch: missing={sorted(allowed - set(raw))}, "
                                      f"unknown={sorted(set(raw) - allowed)}")
@@ -446,10 +463,11 @@ def load_study_spec(path: Path) -> WalkForwardConfig | CrossSectionalXGBConfig |
             xgb_params=dict(raw["xgb_params"]),
             features=tuple(raw["features"]),
             model_family=raw.get("model_family", "xgboost"),
+            research_protocol=protocol,
         )
 
     elif study_id == DEFAULT_FACTOR_EXPLORATION_CONFIG.study_id:
-        allowed = {f.name for f in fields(FactorExplorationConfig)}
+        allowed = {f.name for f in fields(FactorExplorationConfig)} - {"research_protocol"}
         if set(raw) != allowed:
             raise ResearchStudyError(f"study fields mismatch: missing={sorted(allowed - set(raw))}, "
                                      f"unknown={sorted(set(raw) - allowed)}")
@@ -475,10 +493,11 @@ def load_study_spec(path: Path) -> WalkForwardConfig | CrossSectionalXGBConfig |
             as_of_cutoff=raw["as_of_cutoff"],
             factors=tuple(raw["factors"]),
             forward_horizon=int(raw.get("forward_horizon", 5)),
+            research_protocol=protocol,
         )
 
     elif study_id == DEFAULT_ASHARE_RDI_CONFIG.study_id:
-        allowed = {f.name for f in fields(AShareRDIConfig)}
+        allowed = {f.name for f in fields(AShareRDIConfig)} - {"research_protocol"}
         if set(raw) != allowed:
             raise ResearchStudyError(f"study fields mismatch: missing={sorted(allowed - set(raw))}, "
                                      f"unknown={sorted(set(raw) - allowed)}")
@@ -500,6 +519,7 @@ def load_study_spec(path: Path) -> WalkForwardConfig | CrossSectionalXGBConfig |
             as_of_cutoff=raw["as_of_cutoff"],
             horizons=tuple(raw["horizons"]),
             event=raw.get("event"),
+            research_protocol=protocol,
         )
 
     else:
@@ -547,11 +567,18 @@ def save_receipt_exclusive(path: Path, payload: dict[str, Any]) -> None:
         Path(temp_name).unlink(missing_ok=True)
 
 
-def initialize_study(path: Path, template: str = "us_tech_vol_reversal_v1") -> dict[str, Any]:
+def initialize_study(
+    path: Path,
+    template: str = "us_tech_vol_reversal_v1",
+    research_protocol: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Create a user-editable study spec. Never overwrite an existing one."""
     if path.exists():
         raise ResearchStudyError(f"study specification already exists: {path}")
-    save_receipt_exclusive(path, study_template(template))
+    payload = study_template(template)
+    if research_protocol is not None:
+        payload["research_protocol"] = validate_research_protocol(research_protocol)
+    save_receipt_exclusive(path, payload)
     return {
         "status": "ready",
         "spec_path": str(path),
@@ -601,7 +628,33 @@ def run_study(
     if len(digest) != 64 or any(x not in "0123456789abcdef" for x in digest):
         raise ResearchStudyError("study produced an invalid receipt hash")
     dest = output or root / "artifacts" / "research_studies" / cfg.study_id / f"{digest}.json"
+    existed_before = dest.exists()
+    spec_bytes = (
+        spec.read_bytes()
+        if spec is not None
+        else json.dumps(cfg.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    )
+    protocol = getattr(cfg, "research_protocol", None)
     save_receipt_exclusive(dest, payload)
+    record_trial_attempt(
+        root,
+        {
+            "trial_family": protocol["trial_family"] if protocol else cfg.study_id,
+            "study_id": cfg.study_id,
+            "status": payload["status"],
+            "spec_sha256": hashlib.sha256(spec_bytes).hexdigest(),
+            "protocol_sha256": protocol_sha256(protocol) if protocol else None,
+            "receipt_path": str(dest),
+            "receipt_sha256": hashlib.sha256(
+                (json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+            ).hexdigest(),
+            "receipt_reused": existed_before,
+            "retrospective": (
+                protocol["sample"]["classification"] == "retrospective" if protocol else None
+            ),
+            "blocked_reasons": payload.get("blocked_reasons", []),
+        },
+    )
     return {
         "status": payload["status"],
         "study_id": cfg.study_id,

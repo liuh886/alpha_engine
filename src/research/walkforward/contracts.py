@@ -61,9 +61,10 @@ class WalkForwardConfig:
             "top_k": (2.0, 3.0),
         }
     )
+    research_protocol: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "study_id": self.study_id,
             "hypothesis_name": self.hypothesis_name,
             "hypothesis_description": self.hypothesis_description,
@@ -77,6 +78,9 @@ class WalkForwardConfig:
             "param_grid": {k: list(v) for k, v in self.param_grid.items()},
             "folds": [f.to_dict() for f in self.folds],
         }
+        if self.research_protocol is not None:
+            result["research_protocol"] = self.research_protocol
+        return result
 
 
 @dataclass(frozen=True)

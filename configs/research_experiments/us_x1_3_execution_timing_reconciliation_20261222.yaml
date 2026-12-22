@@ -1,0 +1,51 @@
+schema_version: "1.0"
+experiment_id: us_x1_3_execution_timing_reconciliation_20261222
+runner: paired_us_x1_3_execution_timing_v1
+status: frozen_contract_ready
+active: false
+research_only: true
+trade_ready: false
+purpose: >-
+  Separate historical close-to-close research measurement from the live
+  next-eligible-open execution semantics for US x1.3 without overwriting any
+  retained history. Same sample, same target weights, same turnover and same
+  cost bps in both arms.
+model:
+  model_version_id: us_x1_3
+  contract: configs/models/us_x1_3.yaml
+  performance_semantics_reference: configs/models/us_x1_3.yaml#performance_semantics
+  live_execution_semantics_reference:
+    file: src/research/ranker_current_target.py
+    field: execution_time
+    value: next_eligible_open
+arms:
+  close_research_mark:
+    signal_time: adjusted_close_of_signal_date
+    entry_time: adjusted_close_of_signal_date
+    exit_time: adjusted_close_10_sessions_after_signal
+    existing_formal_source: data/research/formal_model_runs/us_ranker/us_x1_3/us_x1_3-through-2026_11_19
+  next_open_executable:
+    signal_time: adjusted_close_of_signal_date
+    entry_time: open_of_next_eligible_exchange_session_after_signal
+    exit_time: open_of_next_eligible_exchange_session_after_holding_end
+paired_design:
+  same_sample: true
+  same_target_weights: true
+  same_turnover: true
+  same_cost_bps: 20.0
+  holding_sessions: 10
+  rebalance_sessions: 10
+  paired_unit: signal_date
+  primary_metric: mean_paired_return_difference_next_open_minus_close_mark
+  secondary_metrics:
+    - median_paired_return_difference
+    - t_stat_paired_difference
+    - positive_pair_share
+    - per_year_breakdown
+  no_history_overwrite: true
+  no_retroactive_pit_claim: true
+caveats:
+  - "Static curated US87 membership carries survivorship bias (us_x1_3.yaml survivorship_bias=true)."
+  - "PIT qualification is observation-cutoff only; vendor availability times and restatement lineage are not certified (src/data/research_slice.py PIT_LIMITATIONS)."
+  - "Adding knowledge-time fields today cannot retroactively certify historical PIT."
+  - "No model parameter, pool, cost or benchmark is changed by this experiment."

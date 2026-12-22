@@ -81,6 +81,8 @@ Missing/corrupt snapshots and revoked tokens never downgrade.
 PYTHON -m pytest tests/test_factor_api_core.py tests/test_factor_api_http.py tests/test_factor_api_daily.py -q
 PYTHON -m pytest tests/test_daily_brief_and_shadow_governance.py tests/test_us_x1_3_calendar_anchor.py tests/test_l3_shadow_ledger.py -q
 PYTHON -m pytest tests/test_research_protocol_and_factor_validation.py tests/test_colab_experiment_batch.py tests/test_study_workspace.py -q
+# Frozen US x1.3 paired execution-timing reconciliation (does not overwrite history)
+PYTHON -m scripts.run_us_x1_3_execution_reconciliation
 PYTHON -m ruff check <changed files>
 PYTHON -m scripts.diagnose_us_x1_3_calendar_anchor --provider-dir <provider_dir> --cutoff 2026-12-18 --output artifacts/factor_api_audit/us_x1_3_anchor_diagnosis_20261222.json
 
