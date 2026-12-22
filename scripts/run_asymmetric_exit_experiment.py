@@ -42,7 +42,7 @@ def _simulate_trades_and_portfolio(
     sig_mat: pd.DataFrame,
     o: pd.DataFrame,
     h: pd.DataFrame,
-    l: pd.DataFrame,
+    low: pd.DataFrame,
     c: pd.DataFrame,
     atr14: pd.DataFrame,
     regime_ok: pd.Series,
@@ -59,7 +59,7 @@ def _simulate_trades_and_portfolio(
 
     o_arr = o.values
     h_arr = h.values
-    l_arr = l.values
+    l_arr = low.values
     c_arr = c.values
     atr_arr = atr14.values
     sig_arr = sig_mat.fillna(False).values
@@ -263,11 +263,11 @@ def run_market_grid(
     df = df.sort_values(["time", "symbol"])
     o = df.pivot(index="time", columns="symbol", values="open").astype(float)
     h = df.pivot(index="time", columns="symbol", values="high").astype(float)
-    l = df.pivot(index="time", columns="symbol", values="low").astype(float)
+    low = df.pivot(index="time", columns="symbol", values="low").astype(float)
     c = df.pivot(index="time", columns="symbol", values="close").astype(float)
 
     prev_c = c.shift(1)
-    tr = np.maximum(h - l, np.maximum((h - prev_c).abs(), (l - prev_c).abs()))
+    tr = np.maximum(h - low, np.maximum((h - prev_c).abs(), (low - prev_c).abs()))
     atr14 = tr.rolling(14, min_periods=10).mean()
 
     signals, _, _ = _compute_signals(df)
@@ -292,7 +292,7 @@ def run_market_grid(
             sig_mat=sig_mat,
             o=o,
             h=h,
-            l=l,
+            low=low,
             c=c,
             atr14=atr14,
             regime_ok=regime_ok,
