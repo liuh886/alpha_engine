@@ -1,0 +1,27 @@
+{
+ "created_at_utc": "2026-12-22T00:00:00Z",
+ "evidence_paths": [
+  "configs/data_contracts/model_data_bundle_v1.yaml",
+  "configs/factor_libraries/ohlcv.yaml"
+ ],
+ "evidence_status": "unvalidated_formula",
+ "factor_id": "ohlcv.momentum.ret_3d",
+ "factor_version": "1.0",
+ "implementation_hash": "66e3d63484c4079407d41968cd58813ef46dca293df20c5e14bdbc3a6e0e97da",
+ "library_sha256": "e7c2e91b33db477d7b435bd2add642a303f9846d0850c6663f3c975147f1c135",
+ "library_source": "configs/factor_libraries/ohlcv.yaml",
+ "market": "us",
+ "pool_id": "us_selected_equities_v2",
+ "pool_version": "a80030e3410f38ab29add7da4a93093221f5cbaaa2c5e76c0ed5e854837e435a",
+ "receipt_id": "descriptive-ohlcv_momentum_ret_3d_v1_0-20261222",
+ "research_only": true,
+ "schema_version": "factor_research_receipt_v1",
+ "trade_ready": false,
+ "use_case": "private_descriptive_sample",
+ "validation": {
+  "factor_evidence_status": "unvalidated_formula",
+  "formula_presence_implies_alpha": false,
+  "note": "Descriptive technical sample only. No predictive or economic validation is claimed.",
+  "predictive_validation": "not_established"
+ }
+}

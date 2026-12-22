@@ -26,6 +26,11 @@ import pandas as pd
 
 from scripts.run_dual_track_alpha_screen import _compute_ohlcv_factors, _load_pool_symbols
 from src.data.research_slice import DataSliceRequest, get_research_data_slice
+from src.research.cn130_l2_selection import (
+    build_latest_snapshot,
+    filtered_eligible_symbols,
+    select_with_hysteresis,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_PATH = ROOT / "artifacts/research_studies/champion_challenger_20261216/cn130_l2_challenger.json"
@@ -45,9 +50,10 @@ def _run_sim(
     exclude_top_idiovol_pct: float = 0.0,
     use_breadth_overlay: bool = False,
     cost_bps_one_way: float = 20.0,
-) -> tuple[dict[str, Any], list[str]]:
+) -> tuple[dict[str, Any], dict[str, Any]]:
     cost_rate = cost_bps_one_way / 10000.0
     prev_holdings: list[str] = []
+    last_rebalance_date: pd.Timestamp | None = None
     recs: list[tuple[pd.Timestamp, float, float, float, float]] = []
 
     for d in rebal_dates:
@@ -62,35 +68,27 @@ def _run_sim(
             continue
 
         ew_ret = float(r.loc[common].mean())
-        eligible = common
-
-        # Causal liquidity floor: drop bottom X% lowest dollar volume
-        if liq_floor_pct > 0.0:
-            thresh = float(dv.loc[eligible].quantile(liq_floor_pct))
-            eligible = eligible[dv.loc[eligible] >= thresh]
-
-        # Causal idiovol filter: drop top X% highest idiosyncratic vol
-        if exclude_top_idiovol_pct > 0.0:
-            iv_elig = iv.reindex(eligible).dropna()
-            if len(iv_elig) >= top_k * 2:
-                iv_thresh = float(iv_elig.quantile(1.0 - exclude_top_idiovol_pct))
-                eligible = iv_elig[iv_elig <= iv_thresh].index
-
+        eligible = filtered_eligible_symbols(
+            score=sc.loc[common],
+            dollar_vol_20d=dv,
+            idiovol_20d=iv,
+            liq_floor_pct=liq_floor_pct,
+            exclude_top_idiovol_pct=exclude_top_idiovol_pct,
+            top_k=top_k,
+        ).intersection(common)
         if len(eligible) < top_k:
             continue
 
-        ranked = sc.loc[eligible].sort_values(ascending=False)
-        ranks = pd.Series(np.arange(1, len(ranked) + 1), index=ranked.index)
-
-        # Hysteresis buffer band: keep prior holdings still eligible & ranked <= hold_rank
-        kept = [s for s in prev_holdings if s in ranks.index and ranks.loc[s] <= hold_rank]
-        kept = sorted(kept, key=lambda s: ranks.loc[s])[:top_k]
-        selected = list(kept)
-        for s in ranked.index:
-            if len(selected) >= top_k:
-                break
-            if s not in selected:
-                selected.append(s)
+        ranked = sc.loc[eligible]
+        selection = select_with_hysteresis(
+            ranked,
+            prior_holdings=prev_holdings,
+            top_k=top_k,
+            hysteresis_rank=hold_rank,
+        )
+        selected = list(selection.selected)
+        if len(selected) < top_k:
+            continue
 
         exp = 1.0
         if use_breadth_overlay:
@@ -99,9 +97,9 @@ def _run_sim(
 
         gross_stock = float(r.loc[selected].mean())
         to = 1.0 if not prev_holdings else len(set(selected) - set(prev_holdings)) / float(top_k)
-        # Apply exposure scaling to return and turnover cost
         net = exp * gross_stock - (2.0 * cost_rate * to * exp)
         prev_holdings = selected
+        last_rebalance_date = d
         recs.append((d, net, ew_ret, to, exp))
 
     periods_per_yr = 252.0 / 10.0
@@ -131,21 +129,33 @@ def _run_sim(
             "excess_ret": round(float((1.0 + ns).prod() - (1.0 + es).prod()), 4),
         }
 
-    # Latest rebalance snapshot on the final available date
+    # Latest snapshot uses exactly the same filters and hysteresis rule as the
+    # simulated rebalance, continuing from the final backtest holdings.
     last_d = score_mat.index[-1]
-    sc_last = score_mat.loc[last_d].dropna()
-    dv_last = dollar_vol_20d.loc[last_d].dropna()
-    iv_last = idiovol_20d.loc[last_d].dropna()
-    elig_last = sc_last.index.intersection(dv_last.index)
-    if liq_floor_pct > 0.0:
-        elig_last = elig_last[dv_last.loc[elig_last] >= float(dv_last.loc[elig_last].quantile(liq_floor_pct))]
-    if exclude_top_idiovol_pct > 0.0:
-        iv_e = iv_last.reindex(elig_last).dropna()
-        if len(iv_e) >= top_k:
-            elig_last = iv_e[iv_e <= float(iv_e.quantile(1.0 - exclude_top_idiovol_pct))].index
-    ranked_last = list(sc_last.loc[elig_last].sort_values(ascending=False).index)
-    latest_top10 = ranked_last[:top_k]
-    latest_backup = ranked_last[top_k : top_k + 5]
+    last_breadth = (
+        float(breadth_ma60.loc[last_d])
+        if use_breadth_overlay and last_d in breadth_ma60.index and math.isfinite(breadth_ma60.loc[last_d])
+        else 0.5
+    )
+    latest_exposure = 0.40 if use_breadth_overlay and last_breadth < 0.30 else 1.0
+    latest_snapshot = build_latest_snapshot(
+        scores=score_mat.loc[last_d],
+        dollar_vol_20d=dollar_vol_20d.loc[last_d],
+        idiovol_20d=idiovol_20d.loc[last_d],
+        prior_holdings=prev_holdings,
+        prior_rebalance_date=None if last_rebalance_date is None else str(last_rebalance_date.date()),
+        as_of_date=str(last_d.date()),
+        top_k=top_k,
+        hysteresis_rank=hold_rank,
+        liq_floor_pct=liq_floor_pct,
+        exclude_top_idiovol_pct=exclude_top_idiovol_pct,
+        use_breadth_overlay=use_breadth_overlay,
+        exposure_dial=latest_exposure,
+    )
+    latest_snapshot["breadth_ma60"] = round(
+        float(breadth_ma60.loc[last_d]) if last_d in breadth_ma60.index and math.isfinite(breadth_ma60.loc[last_d]) else 0.5,
+        4,
+    )
 
     metrics = {
         "n_periods": len(recs),
@@ -161,7 +171,7 @@ def _run_sim(
         "avg_exposure": round(float(exp_s.mean()), 3),
         "by_year": by_year,
     }
-    return metrics, latest_top10, latest_backup
+    return metrics, latest_snapshot
 
 
 def main() -> None:
@@ -216,8 +226,9 @@ def main() -> None:
     variants: dict[str, Any] = {}
     top10_map: dict[str, list[str]] = {}
     backup_map: dict[str, list[str]] = {}
+    latest_snapshots: dict[str, dict[str, Any]] = {}
     for name, h, floor, idio, breadth, cost in specs:
-        m, t10, bkp = _run_sim(
+        m, latest_snapshot = _run_sim(
             score_mat=score_mat,
             dollar_vol_20d=dollar_vol_20d,
             idiovol_20d=idiovol_20d,
@@ -232,8 +243,23 @@ def main() -> None:
             cost_bps_one_way=cost,
         )
         variants[name] = m
-        top10_map[name] = t10
-        backup_map[name] = bkp
+        latest_snapshot.update(
+            {
+                "candidate_name": name,
+                "cutoff": cutoff,
+                "market": "cn",
+                "pool_id": "cn_selected_equities_v3",
+                "data_hash": res.receipt["data_hash"],
+                "slice_id": res.receipt["slice_id"],
+                "source_manifest_hashes": res.receipt.get("source_manifest_hashes", {}),
+                "cost_bps_one_way": cost,
+                "research_only": True,
+                "trade_ready": False,
+            }
+        )
+        latest_snapshots[name] = latest_snapshot
+        top10_map[name] = list(latest_snapshot["holdings"])
+        backup_map[name] = list(latest_snapshot["backup_queue"])
         print(
             f"{name:40s} | AnnNet={m['ann_net_ret']:+.2%} (Ex={m['ann_excess_net']:+.2%}) "
             f"| Sh={m['sharpe_net']:.3f} | MaxDD={m['max_dd']:.2%} | TO={m['avg_10d_turnover']:.3f} | Exp={m['avg_exposure']:.2f}"
@@ -261,10 +287,13 @@ def main() -> None:
         "latest_regime": {
             "as_of": str(close_wide.index[-1].date()),
             "breadth_ma60": last_breadth,
-            "exposure_dial": 0.40 if last_breadth < 0.30 else 1.0,
+            "exposure_dial": latest_snapshots[rec_name]["exposure_dial"],
+            "breadth_overlay_exposure_dial": 0.40 if last_breadth < 0.30 else 1.0,
         },
         "latest_top_10": top10_map[rec_name],
         "latest_backup_queue": backup_map[rec_name],
+        "latest_snapshot_candidate": rec_name,
+        "latest_snapshots": latest_snapshots,
         "variants": variants,
         "elapsed_seconds": round(time.monotonic() - t0, 2),
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),

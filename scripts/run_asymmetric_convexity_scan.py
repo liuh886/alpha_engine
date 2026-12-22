@@ -42,7 +42,7 @@ def _compute_signals(df: pd.DataFrame) -> tuple[dict[str, pd.DataFrame], pd.Data
 
     o = df.pivot(index="time", columns="symbol", values="open").astype(float)
     h = df.pivot(index="time", columns="symbol", values="high").astype(float)
-    l = df.pivot(index="time", columns="symbol", values="low").astype(float)
+    low = df.pivot(index="time", columns="symbol", values="low").astype(float)
     c = df.pivot(index="time", columns="symbol", values="close").astype(float)
     v = df.pivot(index="time", columns="symbol", values="volume").astype(float)
 
@@ -66,7 +66,7 @@ def _compute_signals(df: pd.DataFrame) -> tuple[dict[str, pd.DataFrame], pd.Data
     gain = delta.clip(lower=0.0).rolling(14, min_periods=10).mean()
     loss = (-delta.clip(upper=0.0)).rolling(14, min_periods=10).mean()
     rsi14 = 100.0 - (100.0 / (1.0 + gain / loss.replace(0.0, np.nan)))
-    close_pos = (c - l) / (h - l).replace(0.0, np.nan)
+    close_pos = (c - low) / (h - low).replace(0.0, np.nan)
 
     # Dollar volume 20d percentile rank in 120d window
     dv20 = dollar_vol.rolling(20, min_periods=15).mean()

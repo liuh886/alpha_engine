@@ -45,6 +45,30 @@ def spec() -> dict:
         "search_space": {"max_depth": [2, 3], "learning_rate": [0.03]},
         "seeds": [42, 43],
         "max_trials": 8,
+        "research_protocol": {
+            "schema_version": "research_protocol_v1",
+            "hypothesis": "US87 daily cross-sectional XGBoost validation search",
+            "direction": "positive",
+            "label": {"definition": "next_5d_excess_return", "horizon_sessions": 5},
+            "tradable_time": "next_open",
+            "costs": {"base_cost_bps": 8.0, "stress_multipliers": [1.0, 2.0, 3.0]},
+            "sample": {
+                "market": "us",
+                "pool_id": "us_selected_equities_v2",
+                "start": "2025-06-05",
+                "end": "2026-08-04",
+                "as_of_cutoff": "2026-11-03",
+                "classification": "retrospective",
+                "data_seen_before": True,
+            },
+            "baselines": ["equal_weight_pool", "simple_momentum", "QQQ"],
+            "trial_family": "p2_e2_xgb_validation_v1",
+            "holding_period_sessions": 5,
+            "primary_metric": "median_oos_net_excess_return",
+            "elimination_rule": "Drop variants with non-positive median OOS excess or worst drawdown below -35%",
+            "maximum_trials": 8,
+            "preregistered_at_utc": "2026-11-05T00:00:00Z",
+        },
     }
 
 

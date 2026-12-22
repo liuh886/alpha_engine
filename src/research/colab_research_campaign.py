@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from src.research.cloud_exchange import ExchangeError
+from src.research.research_protocol import ResearchProtocolError, validate_research_protocol
 
 SCHEMA = "p2_e2_model_search_campaign_v1"
 PARAMS = {
@@ -78,9 +79,23 @@ def compile_campaign(spec: dict, data_root: Path | None = None) -> dict:
         raise ExchangeError("holdout must be excluded from all search cutoffs; prior use not certified")
     # The existing v1 validator remains the authority for source, pool, date,
     # reference, seed and research boundaries. Only candidate expansion differs.
+    protocol_raw = spec.get("research_protocol")
+    if protocol_raw is None:
+        raise ExchangeError("research_protocol is required to freeze a campaign before planning")
+    try:
+        protocol = validate_research_protocol(protocol_raw)
+    except ResearchProtocolError as exc:
+        raise ExchangeError(f"invalid research_protocol: {exc}") from None
+    if (protocol["sample"]["market"] != spec["study"].get("market") or
+            protocol["sample"]["pool_id"] != spec["study"].get("pool_id")):
+        raise ExchangeError("research_protocol market or pool differs from the campaign study")
+    if protocol["sample"]["as_of_cutoff"] != spec["study"].get("as_of_cutoff"):
+        raise ExchangeError("research_protocol as_of_cutoff differs from the campaign study")
+    if spec.get("max_trials", 0) > protocol["maximum_trials"]:
+        raise ExchangeError("campaign max_trials exceeds the pre-registered research_protocol maximum_trials")
     proto = {k: v for k, v in spec.items() if k in (
         "batch_id", "runner_git_sha", "v5_bundle_manifest_sha256", "history_archive_sha256",
-        "purpose", "study", "validation_folds", "seeds")}
+        "purpose", "study", "validation_folds", "seeds", "research_protocol")}
     proto.update(schema_version=core.SCHEMA, search_space={"max_depth": [3]}, max_trials=100)
     skeleton = core.plan(proto, data_root)
     for fold in spec["validation_folds"]:

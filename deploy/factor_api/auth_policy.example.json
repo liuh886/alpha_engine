@@ -1,0 +1,21 @@
+{
+  "schema_version": "factor_api_auth_policy_v1",
+  "audiences": {
+    "owner_private": {
+      "allowed_factors": [
+        {"factor_id": "ohlcv.momentum.ret_5d", "factor_version": "1.0"},
+        {"factor_id": "ohlcv.momentum.ret_3d", "factor_version": "1.0"}
+      ],
+      "revoked": false
+    }
+  },
+  "tokens": [
+    {
+      "token_id": "local-owner-example",
+      "token_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "audiences": ["owner_private"],
+      "rate_limit_per_minute": 60,
+      "revoked": false
+    }
+  ]
+}

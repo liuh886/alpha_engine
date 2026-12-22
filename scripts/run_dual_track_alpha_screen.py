@@ -48,7 +48,7 @@ def _compute_ohlcv_factors(df: pd.DataFrame) -> tuple[dict[str, pd.DataFrame], p
 
     o = df.pivot(index="time", columns="symbol", values="open").astype(float)
     h = df.pivot(index="time", columns="symbol", values="high").astype(float)
-    l = df.pivot(index="time", columns="symbol", values="low").astype(float)
+    low = df.pivot(index="time", columns="symbol", values="low").astype(float)
     c = df.pivot(index="time", columns="symbol", values="close").astype(float)
     v = df.pivot(index="time", columns="symbol", values="volume").astype(float)
 
@@ -56,7 +56,7 @@ def _compute_ohlcv_factors(df: pd.DataFrame) -> tuple[dict[str, pd.DataFrame], p
     mkt_ret = ret1.mean(axis=1)
     excess_ret1 = ret1.sub(mkt_ret, axis=0)
     dollar_vol = (c * v).replace(0.0, np.nan)
-    typical_px = (h + l + c) / 3.0
+    typical_px = (h + low + c) / 3.0
 
     # RSI-14
     delta = c.diff()
@@ -67,7 +67,7 @@ def _compute_ohlcv_factors(df: pd.DataFrame) -> tuple[dict[str, pd.DataFrame], p
 
     # ATR-14
     prev_c = c.shift(1)
-    tr = np.maximum(h - l, np.maximum((h - prev_c).abs(), (l - prev_c).abs()))
+    tr = np.maximum(h - low, np.maximum((h - prev_c).abs(), (low - prev_c).abs()))
     atr14 = tr.rolling(14, min_periods=10).mean()
 
     # Downside volatility (20d)
@@ -115,7 +115,7 @@ def _compute_ohlcv_factors(df: pd.DataFrame) -> tuple[dict[str, pd.DataFrame], p
         "rev_5d": -ret5,
         "rev_10d": -ret10,
         "rev_close_to_high_20d": -(c / h.rolling(20, min_periods=15).max() - 1.0),
-        "micro_close_pos_bar_5d": ((c - l) / (h - l).replace(0.0, np.nan)).rolling(5, min_periods=4).mean(),
+        "micro_close_pos_bar_5d": ((c - low) / (h - low).replace(0.0, np.nan)).rolling(5, min_periods=4).mean(),
         "micro_overnight_20d": overnight.rolling(20, min_periods=15).mean(),
         "micro_intraday_rev_20d": -intraday.rolling(20, min_periods=15).mean(),
         "rev_rsi14_inv": -(rsi14 - 50.0),
