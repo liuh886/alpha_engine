@@ -1,0 +1,24 @@
+# TEMPLATE ONLY — adapt paths/account; do not install without Owner authorization.
+[Unit]
+Description=Alpha Engine private read-only Factor Results API v1
+After=network-online.target
+
+[Service]
+User=alpha-factor-api
+Group=alpha-factor-api
+WorkingDirectory=/opt/alpha-engine
+EnvironmentFile=/etc/alpha-factor-api/factor-api.env
+ExecStart=/opt/alpha-engine/.venv/bin/python -m scripts.serve_factor_api \
+  --host 127.0.0.1 --port 8765 \
+  --auth-policy /etc/alpha-factor-api/auth_policy.json \
+  --store-root /var/lib/alpha-factor-results
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/var/lib/alpha-factor-results
+# The service account must have read-only access to the store; batch writes use a separate account.
+
+[Install]
+WantedBy=multi-user.target
