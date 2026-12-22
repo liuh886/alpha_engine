@@ -180,18 +180,19 @@ def test_verified_retention_preserves_factor_date_without_a_false_delay(newer_ma
     from src.research.market_session_clock import exchange_sessions
 
     operations = _operations()
-    row = next(item for item in operations["records"] if item["model_version_id"] == "cn_27_v1_3")
+    model_id = "qqqi_qqq_tqqq_v4_3"
+    row = next(item for item in operations["records"] if item["model_version_id"] == model_id)
     row.update(observation_state="retained_within_cadence", factor_freshness="stale",
                status="current_no_change", delivery_status="not_required")
     catalog = json.loads(FORMAL_CATALOG.read_text(encoding="utf-8"))
-    cutoff = next(item["evidence_cutoff"] for item in catalog["records"] if item["model_version_id"] == "cn_27_v1_3")
+    cutoff = next(item["evidence_cutoff"] for item in catalog["records"] if item["model_version_id"] == model_id)
     # Current private ledgers are not a public test fixture. Declare the retained
     # snapshot and an older factor watermark explicitly for this health case.
     factor_start = (date.fromisoformat(cutoff) - timedelta(days=14)).isoformat()
-    row["factor_evidence"] = [{"observed_at": exchange_sessions("cn", factor_start, cutoff)[0]}]
+    row["factor_evidence"] = [{"observed_at": exchange_sessions("us", factor_start, cutoff)[0]}]
     row["as_of"] = row["latest_completed_session"] = cutoff
-    # Isolate the declared snapshot from newer live ledger commits. A BYD daily
-    # observation can advance independently of the retained CN formal bundle.
+    # Isolate the declared snapshot from newer live ledger commits. A US
+    # observation can advance independently of the retained US formal bundle.
     for operation in operations["records"]:
         for field in ("as_of", "latest_completed_session"):
             if operation.get(field) and operation[field] > cutoff:
@@ -199,14 +200,14 @@ def test_verified_retention_preserves_factor_date_without_a_false_delay(newer_ma
     observed_through = cutoff
     if newer_market_observation:
         end = (date.fromisoformat(cutoff) + timedelta(days=14)).isoformat()
-        observed_through = exchange_sessions("cn", cutoff, end)[1]
-        byd = next(item for item in operations["records"] if item["strategy_id"] == "byd")
-        byd["as_of"] = byd["latest_completed_session"] = observed_through
+        observed_through = exchange_sessions("us", cutoff, end)[1]
+        other = next(item for item in operations["records"] if item["model_version_id"] == "us_x1_3")
+        other["as_of"] = other["latest_completed_session"] = observed_through
     factor_date = row["factor_evidence"][0]["observed_at"]
     payload = build_system_health(repository_root=Path.cwd(), formal_catalog=FORMAL_CATALOG,
         formal_freshness=FORMAL_FRESHNESS, operations=operations, model_data_readiness=MODEL_DATA,
         generated_at=f"{observed_through}T23:00:00Z")
-    retained = next(item for item in payload["strategies"] if item["model_version_id"] == "cn_27_v1_3")
+    retained = next(item for item in payload["strategies"] if item["model_version_id"] == model_id)
     assert retained["stages"]["factor"] == ("delayed" if newer_market_observation else "not_applicable")
     assert retained["factor_cutoff"] == factor_date
     assert retained["state"] == ("delayed" if newer_market_observation else "current")
@@ -348,18 +349,29 @@ def test_model_data_structured_details_populated_and_bounded(tmp_path: Path) -> 
     assert model_data["state"] == "scoped_blocked"
 
     components = {row["component_id"]: row for row in model_data["components"]}
-    us_fund = components["fundamentals.us_selected_equities_v2"]
-    assert us_fund["market"] == "us"
-    assert us_fund["kind"] == "fundamental_coverage"
-    assert us_fund["status"] == "partial"
-    assert us_fund["ready_symbols"] == 86
-    assert us_fund["total_symbols"] == 87
-    assert us_fund["missing_symbols"] == ["SBGSY"]
-    assert "identity_missing:1" in us_fund["blocker_reasons"]
-
-    cn_fund = components["fundamentals.cn_selected_equities_v3"]
-    assert cn_fund["missing_symbols"] == ["301309"]
-    assert "provider_missing:1" in cn_fund["blocker_reasons"]
+    raw_components = {
+        row["component_id"]: row
+        for row in json.loads(
+            (MODEL_DATA.parent / "data-components.json").read_text(encoding="utf-8")
+        )
+    }
+    for component_id, market, kind in (
+        ("fundamentals.us_selected_equities_v2", "us", "fundamental_coverage"),
+        ("fundamentals.cn_selected_equities_v3", "cn", "fundamental_coverage"),
+    ):
+        source = raw_components[component_id]
+        component = components[component_id]
+        assert component["market"] == market
+        assert component["kind"] == kind
+        assert component["status"] == source["status"]
+        assert component["ready_symbols"] == source["ready_symbol_count"]
+        assert component["total_symbols"] == source["expected_symbol_count"]
+        assert component["missing_symbols"] == sorted(source["missing_symbols"])
+        status_counts = (source.get("details") or {}).get("status_counts") or {}
+        for key in ("conflict", "identity_missing", "provider_missing", "partial"):
+            count = status_counts.get(key)
+            if type(count) is int and count > 0:
+                assert f"{key}:{count}" in component["blocker_reasons"]
 
     profiles = {row["profile_id"]: row for row in model_data["profiles"]}
     alpha158 = profiles["us_selected_alpha158_v1"]
