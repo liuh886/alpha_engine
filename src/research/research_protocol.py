@@ -136,8 +136,13 @@ def validate_research_protocol(protocol: Any) -> dict[str, Any]:
             "start": _iso_date(holdout_raw.get("start"), "sample.holdout.start"),
             "end": _iso_date(holdout_raw.get("end"), "sample.holdout.end"),
         }
-        if holdout["start"] > holdout["end"] or holdout["end"] > cutoff:
+        if holdout["start"] > holdout["end"]:
             raise ResearchProtocolError("sample.holdout dates are invalid")
+        # An untouched holdout may sit inside the declared sample window or be
+        # a reserved future period after the search cutoff; straddling the
+        # cutoff would mix observed and unseen data and is rejected.
+        if holdout["start"] <= cutoff < holdout["end"]:
+            raise ResearchProtocolError("sample.holdout must not straddle the search cutoff")
         if data_seen_before:
             raise ResearchProtocolError("untouched_holdout cannot have data_seen_before=true")
     baselines_raw = raw.get("baselines")

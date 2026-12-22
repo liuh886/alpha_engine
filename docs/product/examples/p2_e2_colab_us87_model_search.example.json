@@ -233,5 +233,47 @@
       "cost_bps": 10,
       "slippage_bps": 15
     }
-  ]
+  ],
+  "research_protocol": {
+    "schema_version": "research_protocol_v1",
+    "hypothesis": "US87 multi-family cross-sectional model search (validation only)",
+    "direction": "positive",
+    "label": {
+      "definition": "next_5_session_return",
+      "horizon_sessions": 5
+    },
+    "tradable_time": "next_open",
+    "costs": {
+      "base_cost_bps": 8.0,
+      "stress_multipliers": [
+        1.0,
+        2.0,
+        3.0
+      ]
+    },
+    "sample": {
+      "market": "us",
+      "pool_id": "us_selected_equities_v2",
+      "start": "2025-06-05",
+      "end": "2026-06-30",
+      "as_of_cutoff": "2026-06-30",
+      "classification": "untouched_holdout",
+      "data_seen_before": false,
+      "holdout": {
+        "start": "2026-07-01",
+        "end": "2026-08-04"
+      }
+    },
+    "baselines": [
+      "equal_weight_pool",
+      "simple_momentum",
+      "QQQ"
+    ],
+    "trial_family": "p2_e2_model_search_campaign_v1",
+    "holding_period_sessions": 5,
+    "primary_metric": "median_validation_net_excess",
+    "elimination_rule": "Retain only configurations passing declared validation gates; never evaluate final holdout during search",
+    "maximum_trials": 300,
+    "preregistered_at_utc": "2026-11-05T00:00:00Z"
+  }
 }
