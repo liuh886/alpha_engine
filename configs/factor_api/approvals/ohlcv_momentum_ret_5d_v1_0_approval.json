@@ -13,7 +13,7 @@
  "pool_id": "us_selected_equities_v2",
  "pool_version": "a80030e3410f38ab29add7da4a93093221f5cbaaa2c5e76c0ed5e854837e435a",
  "research_only": true,
- "research_receipt_sha256": "e616bafbc56da9e789f898d8da47d758364b0aa21c393798786c2859ad7047b6",
+ "research_receipt_sha256": "b9bc32f74788155de8cdb5842e2f9c53043b5c4c5ea6afaa5ee3f1eec8e51a35",
  "schema_version": "factor_publication_approval_v1",
  "scope": "Local private descriptive sample; no third-party distribution; not alpha evidence.",
  "trade_ready": false
