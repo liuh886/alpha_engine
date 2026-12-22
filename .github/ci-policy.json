@@ -2,23 +2,20 @@
   "schema_version": "1.0.0",
   "repository": "liuh886/alpha_engine",
   "default_branch": "main",
-  "workflow_count_budget": 25,
+  "workflow_count_budget": 16,
   "package_manager": "none",
   "package_scope_note": "Frontend npm ownership remains under qlib-dashboard and is governed by its existing locked CI.",
   "governed_workflows": [
-    ".github/workflows/ci-governance.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/frontend-static-pwa.yml"
   ],
   "required_pr_workflows": [
-    ".github/workflows/ci-governance.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/frontend-static-pwa.yml"
   ],
   "release_workflows": [
     ".github/workflows/deploy-pages.yml",
-    ".github/workflows/formal-backtest-refresh.yml",
-    ".github/workflows/formal-bundle-v2-sync.yml"
+    ".github/workflows/formal-backtest-refresh.yml"
   ],
   "advisory_workflows": [],
   "artifact_retention_days": {

@@ -24,9 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def policy_checkout(tmp_path: Path) -> Path:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/ci-governance.yml").read_text(encoding="utf-8"))
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     checkout = next(step for step in workflow["jobs"]["policy"]["steps"]
-                    if step.get("uses") == "actions/checkout@v6")["with"]
+                    if step.get("uses") == "actions/checkout@v7")["with"]
     assert checkout["fetch-depth"] == 1 and checkout["lfs"] is False
     assert checkout["sparse-checkout-cone-mode"] is True
     root = tmp_path / "policy-checkout"

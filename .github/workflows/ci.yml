@@ -13,10 +13,14 @@ on:
       - 'pyproject.toml'
       - 'uv.lock'
       - 'Makefile'
-      - '.github/workflows/ci.yml'
+      - '.github/workflows/**'
+      - '.github/actions/**'
       - '.github/ci-policy.json'
-      - '.github/workflows/ranker-10d-current-target.yml'
-      - '.github/workflows/strategy-signal-delivery-outbox.yml'
+      - '**/package.json'
+      - '**/package-lock.json'
+      - '**/pnpm-lock.yaml'
+      - '**/yarn.lock'
+      - '**/bun.lock*'
   pull_request:
     # Validate the dependent Colab E2 PR before its physical-data base PR lands.
     branches: [main, feat/p2-colab-research-exchange-mvp-20261104, feat/p2-e2-colab-batch-foundation-20261106, feat/p2-e2-colab-model-exploration-20261106, fix/p2-e2-us87-price-integrity-20261106, feat/p2-e3-v6-review-resource-orchestrator-20261107, feat/p2-e5-portfolio-ledger-20261107, feat/p2-e6-execution-policy-20261107]
@@ -30,10 +34,14 @@ on:
       - 'pyproject.toml'
       - 'uv.lock'
       - 'Makefile'
-      - '.github/workflows/ci.yml'
+      - '.github/workflows/**'
+      - '.github/actions/**'
       - '.github/ci-policy.json'
-      - '.github/workflows/ranker-10d-current-target.yml'
-      - '.github/workflows/strategy-signal-delivery-outbox.yml'
+      - '**/package.json'
+      - '**/package-lock.json'
+      - '**/pnpm-lock.yaml'
+      - '**/yarn.lock'
+      - '**/bun.lock*'
   schedule:
     - cron: '17 2 * * 0'
   workflow_dispatch:
@@ -49,7 +57,7 @@ jobs:
   backend:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
@@ -248,6 +256,71 @@ jobs:
           src/research/stage_journal.py
           src/artifacts/strategy_operations.py
 
+      - name: Event store contracts
+        run: |
+          uv run ruff check src/data/fundamentals scripts/data tests/test_fundamental_event_store_contract.py
+          uv run ruff check src/data/corporate_actions scripts/data/audit_corporate_action_coverage.py tests/test_corporate_action_store_contract.py
+          uv run mypy src/data/fundamentals scripts/data/audit_fundamental_coverage.py
+          uv run mypy src/data/corporate_actions scripts/data/audit_corporate_action_coverage.py
+          uv run pytest tests/test_fundamental_event_store_contract.py tests/test_corporate_action_store_contract.py -q --strict-markers --tb=short --disable-warnings --maxfail=1
+
+      - name: Researcher data CLI contract
+        env:
+          TIINGO_API_TOKEN: ""
+          TUSHARE_TOKEN: ""
+        run: |
+          uv run alpha --help
+          uv run alpha data list
+          uv run alpha data prepare --help
+          uv run alpha research run --help
+          uv run alpha research study list
+          uv run alpha research study run --help
+          uv run alpha racetrack publish --help
+          uv run alpha ops checkpoint-ledgers --help
+          uv run alpha ops private-ledgers --help
+          uv run ruff check src/cli src/data/data_recipe.py src/data/data_recipe_catalog.py src/data/model_data_profile.py src/data/strategy_data_bundle.py src/research/etf_strategy_data.py src/research/study_workspace.py scripts/data/check_model_data_profile.py tests/test_data_recipe.py tests/test_data_recipe_registry.py tests/test_researcher_cli.py tests/test_study_workspace.py tests/test_strategy_data_bundle.py
+          uv run mypy --follow-imports=skip src/cli src/data/data_recipe.py src/data/data_recipe_catalog.py src/data/model_data_profile.py src/data/strategy_data_bundle.py src/research/etf_strategy_data.py scripts/data/check_model_data_profile.py
+          uv run pytest tests/test_data_recipe.py tests/test_data_recipe_registry.py tests/test_researcher_cli.py tests/test_study_workspace.py tests/test_strategy_data_bundle.py tests/test_model_data_profile_gate.py -q --strict-markers --tb=short --disable-warnings --maxfail=1
+
+      - name: Pages publication contracts
+        run: |
+          uv run ruff check scripts/detect_pages_impact.py scripts/verify_pages_release.py src/artifacts/pages_release_verification.py tests/test_pages_impact.py tests/test_pages_release_verification.py tests/test_strategy_operations_release.py
+          uv run mypy scripts/detect_pages_impact.py scripts/verify_pages_release.py src/artifacts/pages_release_verification.py
+          uv run pytest tests/test_pages_impact.py tests/test_pages_release_verification.py tests/test_strategy_operations_release.py -q --strict-markers --tb=short
+
+      - name: Repository model run bridge
+        run: |
+          uv run ruff check scripts/check_repository_model_runs.py src/artifacts/repository_research_store.py tests/test_repository_model_run_bridge.py
+          uv run mypy scripts/check_repository_model_runs.py src/artifacts/repository_research_store.py
+          uv run pytest tests/test_repository_model_run_bridge.py tests/test_repository_research_store.py tests/test_repository_metadata_cache.py -q --strict-markers --tb=short
+          uv run python scripts/check_repository_model_runs.py
+          rm -rf artifacts/site artifacts/research-bundle artifacts/metadata
+          uv run python scripts/export_static_site_data.py --source repository --repository-catalog data/research/catalog.json --output artifacts/site/data
+          uv run alpha research rebuild-index
+          test -f artifacts/site/data/models.json
+          test -f artifacts/site/data/runs/us_x1_1-evidence-30737322468/run.json
+          test -f artifacts/metadata/metadata.db
+          grep -q '"primary_run_curve_unavailable"' artifacts/site/data/manifest.json
+          grep -q '"run_id": "us_x1_1-evidence-30737322468"' artifacts/site/data/models.json
+
+      - name: Research experiment harness contracts
+        run: |
+          uv run ruff check src/cli/main.py src/research/ashare_rdi src/research/experiment_harness.py src/research/cross_sectional_experiment_runner.py src/research/formal_baseline.py src/research/formal_baseline_onboarding.py src/research/formal_model_replay.py src/research/rules_based_allocation_experiment_runner.py src/research/byd_v1_3_candidate.py src/research/research_receipt.py src/research/optimization_campaign.py src/research/us_ranker_exact_portfolio_replay.py src/research/cn_ranker_exact_portfolio_replay.py src/research/cn_x1_2_breadth_veto_development.py src/research/cn_x1_2_breadth_scaled_development.py scripts/prepare_research_source_repair.py scripts/rebuild_active_research_providers.py scripts/run_research_experiment.py scripts/run_active_research_experiments.py scripts/run_model_optimization_campaign.py scripts/run_us_ranker_exact_portfolio_replay.py scripts/run_cn_ranker_exact_portfolio_replay.py tests/test_ashare_rdi_contracts.py tests/test_ashare_rdi_phase2.py tests/test_experiment_harness.py tests/test_cross_sectional_experiment_runner.py tests/test_cn_x1_2_breadth_veto_development.py tests/test_cn_x1_2_breadth_scaled_development.py tests/test_formal_baseline_onboarding.py tests/test_formal_model_replay.py tests/test_rules_based_allocation_experiment_runner.py tests/test_research_receipt.py tests/test_optimization_campaign.py
+          uv run pytest tests/test_ashare_rdi_contracts.py tests/test_ashare_rdi_phase2.py tests/test_experiment_harness.py tests/test_cross_sectional_experiment_runner.py tests/test_cn_x1_2_breadth_veto_development.py tests/test_cn_x1_2_breadth_scaled_development.py tests/test_formal_baseline_onboarding.py tests/test_formal_model_replay.py tests/test_rules_based_allocation_experiment_runner.py tests/test_research_receipt.py tests/test_optimization_campaign.py -q --strict-markers --tb=short --disable-warnings --maxfail=1
+
+      - name: Formal bundle v2 projection contracts
+        run: |
+          uv run ruff check src/artifacts/native_formal_promotion.py src/artifacts/formal_evidence_standard.py src/artifacts/system_health.py scripts/sync_formal_bundle_v2.py src/cli/main.py src/governance/active_strategy_catalog.py src/artifacts/strategy_operations.py tests/test_sync_formal_bundle_v2.py tests/test_strategy_operations.py tests/test_system_health.py tests/test_active_strategy_catalog.py
+          uv run pytest tests/test_sync_formal_bundle_v2.py tests/test_rules_formal_replay_gate.py tests/test_formal_strategy_refresh.py tests/test_strategy_operations.py tests/test_system_health.py tests/test_active_strategy_catalog.py -q --strict-markers --tb=short
+
+      - name: US87 professional prices and CN27 contracts
+        run: |
+          uv run ruff check src/data/provider_catalog.py src/data/adapters/polygon_adapter.py src/data/us87_professional_prices.py scripts/data/build_us87_professional_prices.py scripts/data/validate_us_price_sources.py tests/test_polygon_adapter.py tests/test_us87_professional_prices.py
+          uv run mypy --follow-imports=skip src/data/provider_catalog.py src/data/adapters/polygon_adapter.py src/data/us87_professional_prices.py scripts/data/build_us87_professional_prices.py scripts/data/validate_us_price_sources.py
+          uv run pytest tests/test_polygon_adapter.py tests/test_us87_professional_prices.py tests/test_tiingo_adapter.py tests/test_provider_catalog.py -q --strict-markers --tb=short --disable-warnings --maxfail=1
+          uv run ruff check scripts/run_cn_27_current_target.py src/research/cn_27_current_target.py src/governance/strategy_runtime_capabilities.py tests/test_cn_27_current_target.py tests/test_strategy_runtime_capabilities.py
+          uv run pytest tests/test_cn_27_current_target.py tests/test_strategy_runtime_capabilities.py tests/test_strategy_signal_ledger.py -q --strict-markers --tb=short
+
       - name: Core release-contract tests
         if: github.event_name == 'pull_request'
         run: >-
@@ -434,3 +507,129 @@ jobs:
             gh issue close "$existing" \
               --comment "Repository health gate is green as of ${SHA} (${RUN_URL})."
           fi
+
+  policy:
+    name: Policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          lfs: false
+          sparse-checkout: |
+            .github
+            scripts
+          sparse-checkout-cone-mode: true
+
+      - name: Enforce repository CI policy
+        run: python scripts/check_ci_policy.py --policy .github/ci-policy.json --output artifacts/ci-policy-report.json --enforce
+
+      - name: Retain governance inventory
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-policy-report
+          path: artifacts/ci-policy-report.json
+          if-no-files-found: error
+          retention-days: 14
+
+  branch-gc:
+    name: Branch GC
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Delete terminal and stale agent branches
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const repoFullName = `${owner}/${repo}`;
+            const defaultBranch = context.payload.repository?.default_branch || 'main';
+            const protectedNames = new Set([defaultBranch, 'gh-pages']);
+            const protectedPrefixes = ['archive/', 'backup/'];
+            const staleAgentBefore = Date.now() - 14 * 24 * 60 * 60 * 1000;
+
+            const branches = await github.paginate(github.rest.repos.listBranches, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            const openPulls = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const closedPulls = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: 'closed',
+              per_page: 100,
+            });
+
+            const sameRepoHead = (pr) => pr.head?.repo?.full_name === repoFullName;
+            const openHeads = new Set(openPulls.filter(sameRepoHead).map((pr) => pr.head.ref));
+            const closedHeads = new Set(closedPulls.filter(sameRepoHead).map((pr) => pr.head.ref));
+            const deleted = [];
+            const retained = [];
+
+            for (const branch of branches) {
+              const name = branch.name;
+              if (
+                protectedNames.has(name) ||
+                branch.protected ||
+                protectedPrefixes.some((prefix) => name.startsWith(prefix)) ||
+                openHeads.has(name)
+              ) {
+                retained.push(name);
+                continue;
+              }
+
+              let reason = closedHeads.has(name) ? 'closed-pr-head' : null;
+              if (!reason && name.startsWith('agent/')) {
+                const commit = await github.rest.repos.getCommit({
+                  owner,
+                  repo,
+                  ref: branch.commit.sha,
+                });
+                const date = commit.data.commit.committer?.date || commit.data.commit.author?.date;
+                if (date && new Date(date).getTime() < staleAgentBefore) {
+                  reason = 'stale-agent-no-open-pr';
+                }
+              }
+
+              if (!reason) {
+                retained.push(name);
+                continue;
+              }
+
+              try {
+                await github.rest.git.deleteRef({ owner, repo, ref: `heads/${name}` });
+                deleted.push({ name, reason });
+              } catch (error) {
+                if (error.status === 404 || error.status === 422) {
+                  core.warning(`Branch not deleted (${error.status}): ${name}`);
+                  continue;
+                }
+                throw error;
+              }
+            }
+
+            await core.summary
+              .addHeading('Branch GC')
+              .addRaw(`Deleted ${deleted.length} branches; retained ${retained.length}.`)
+              .addEOL()
+              .addTable([
+                [{ data: 'Branch', header: true }, { data: 'Reason', header: true }],
+                ...deleted.slice(0, 200).map((item) => [item.name, item.reason]),
+              ])
+              .write();

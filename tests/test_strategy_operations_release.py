@@ -198,16 +198,6 @@ def test_byd_terminates_deep_workflow_chain_with_repository_dispatch() -> None:
     assert jobs["v1-3"]["needs"] == "etf-515180"
 
 
-def test_cn27_publishes_sealed_observations_through_existing_dispatch() -> None:
-    content = yaml.safe_load((ROOT / ".github/workflows/cn27-current-target.yml").read_text())
-    steps = content["jobs"]["evaluate"]["steps"]
-    request = next(step for step in steps if step.get("name") == "Request strategy operations publication")
-    assert request["if"] == "github.event_name != 'pull_request'"
-    assert request["env"]["GH_TOKEN"] == "${{ github.token }}"
-    assert 'event_type: "strategy_operations_publication"' in request["run"]
-    assert '"repos/${GITHUB_REPOSITORY}/dispatches"' in request["run"]
-
-
 def test_review_collection_is_independent_of_publish_cache_and_retains_failure_evidence() -> None:
     content = _workflow()
     job = content["jobs"]["collect-operating-evidence"]

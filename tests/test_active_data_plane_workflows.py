@@ -21,11 +21,8 @@ action_refs = POLICY_MODULE.action_refs
 
 WORKFLOW_JOB_COUNTS = {
     "alpha158-canonical-vwap-ci.yml": 5,
-    "event-store-contracts-ci.yml": 2,
     "selected-pool-event-population-ci.yml": 4,
-    "us87-professional-prices-ci.yml": 3,
     "etf-reference-bundle-ci.yml": 2,
-    "researcher-data-cli-ci.yml": 1,
 }
 
 
@@ -50,7 +47,7 @@ def test_shared_python_environment_is_frozen_and_cache_safe() -> None:
 
 
 def test_active_data_plane_workflows_use_one_governed_environment_setup() -> None:
-    assert sum(WORKFLOW_JOB_COUNTS.values()) == 17
+    assert sum(WORKFLOW_JOB_COUNTS.values()) == 11
     root = Path(".github/workflows")
     for filename, job_count in WORKFLOW_JOB_COUNTS.items():
         content = (root / filename).read_text(encoding="utf-8")
@@ -98,12 +95,15 @@ def test_etf_live_bundle_keeps_provider_and_evidence_boundaries() -> None:
 
 def test_researcher_cli_contract_stays_offline() -> None:
     workflow = yaml.safe_load(
-        Path(".github/workflows/researcher-data-cli-ci.yml").read_text(
-            encoding="utf-8"
-        )
+        Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    )
+    step = next(
+        step
+        for step in workflow["jobs"]["backend"]["steps"]
+        if step.get("name") == "Researcher data CLI contract"
     )
 
-    assert workflow["jobs"]["contract"]["env"] == {
+    assert step["env"] == {
         "TIINGO_API_TOKEN": "",
         "TUSHARE_TOKEN": "",
     }
@@ -283,7 +283,7 @@ def test_sec_population_uses_public_identity_variable_and_secret_proxy_only() ->
 
 def test_ci_policy_resolves_actions_inside_the_shared_composite() -> None:
     workflow = Path(
-        ".github/workflows/event-store-contracts-ci.yml"
+        ".github/workflows/alpha158-canonical-vwap-ci.yml"
     ).read_text(encoding="utf-8")
 
     refs = action_refs(workflow)

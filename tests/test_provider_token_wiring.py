@@ -48,16 +48,6 @@ def test_public_provider_rebuild_keeps_the_internal_use_tokens_unwired() -> None
     assert env["TWELVE_DATA_API_TOKEN"] == ""
 
 
-def test_professional_price_validation_keeps_the_tokens_unwired() -> None:
-    text = (ROOT / ".github/workflows/us87-professional-prices-ci.yml").read_text(
-        encoding="utf-8"
-    )
-    assert 'TIINGO_API_TOKEN: ""' in text
-    assert 'TWELVE_DATA_API_TOKEN: ""' in text
-    assert TIINGO_SECRET_REF not in text
-    assert TWELVE_DATA_SECRET_REF not in text
-
-
 def _token_literals(text: str, token_name: str) -> list[str]:
     values: list[str] = []
     for line in text.splitlines():

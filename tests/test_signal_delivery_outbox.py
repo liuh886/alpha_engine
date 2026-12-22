@@ -298,7 +298,6 @@ def test_outbox_workflow_triggers_and_fallback_schedule() -> None:
     assert triggers["workflow_run"]["workflows"] == [
         "QQQ Rotation v4.3 Signal Alert",
         "10D Ranker Current Target",
-        "CN27 Current Target",
     ]
     assert triggers["workflow_run"]["types"] == ["completed"]
     assert triggers["repository_dispatch"]["types"] == ["strategy_signal_delivery"]
