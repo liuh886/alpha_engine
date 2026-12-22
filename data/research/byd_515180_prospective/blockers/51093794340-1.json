@@ -1,0 +1,14 @@
+{
+  "as_of": "2026-12-22",
+  "commit_sha": "ffc4c34cb77c441b49ae2acfe09fe97cd61a9ab0",
+  "exit_status": 1,
+  "github_run_attempt": "1",
+  "github_run_id": "51093794340",
+  "kind": "live_update_blocker",
+  "log_sha256": "d0e09fd7a89c72c4850473f782cffc25ee8faea28a836c8d37bdf74ff00ce5f0",
+  "log_tail": "\n1 Failed download:\n['515180.SS']: YFRateLimitError('Too Many Requests. Rate limited. Try after a while.')\nTraceback (most recent call last):\n  File \"/home/runner/work/alpha_engine/alpha_engine/scripts/run_byd_515180_prospective.py\", line 307, in <module>\n    main()\n  File \"/home/runner/work/alpha_engine/alpha_engine/scripts/run_byd_515180_prospective.py\", line 229, in main\n    provider_history, primary_meta = _fetch_yahoo(as_of)\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/home/runner/work/alpha_engine/alpha_engine/scripts/run_byd_515180_prospective.py\", line 132, in _fetch_yahoo\n    raise RuntimeError(\"Yahoo returned empty prospective 515180 history\")\nRuntimeError: Yahoo returned empty prospective 515180 history\n",
+  "observed_at_utc": "2026-12-22T15:35:28.705427+00:00",
+  "research_only": true,
+  "schema_version": "byd_515180_prospective_blocker_v1",
+  "trade_ready": false
+}
