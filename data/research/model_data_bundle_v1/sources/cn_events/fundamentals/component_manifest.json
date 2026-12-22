@@ -1,39 +1,40 @@
 {
   "component_id": "fundamentals.cn_selected_equities_v3",
   "component_kind": "fundamental_coverage",
-  "coverage_ratio": 0.9923076923076923,
+  "coverage_ratio": 0.9846153846153847,
   "details": {
-    "coverage_byte_size": 85781,
+    "coverage_byte_size": 85706,
     "coverage_path": "fundamentals/coverage.json",
-    "coverage_sha256": "9c650b4184f32a01784fc17016069938a48797acbfeb542e815fb7aa7298c7bc",
-    "events_byte_size": 18270392,
+    "coverage_sha256": "3d013c2b57ec5029275eced1e6ca3ba9f3bc71396927c1714dc35ba42fd0d3cc",
+    "events_byte_size": 18095238,
     "events_path": "fundamentals/events.jsonl",
-    "events_sha256": "6dacce72a33cce347a6e99c8a714bfbf5ee38a94c1b6791159b6d806b8028dd1",
+    "events_sha256": "35b0dc0204113a7812a3f8ad5750b9c2a11c10c71ba7ca6a693590d1bd0dc00b",
     "explicit_status_count": 130,
     "status_counts": {
       "conflict": 0,
       "identity_missing": 0,
       "no_event_observed": 0,
       "partial": 0,
-      "provider_missing": 1,
-      "ready": 129
+      "provider_missing": 2,
+      "ready": 128
     }
   },
-  "evidence_cutoff": "2026-11-10",
+  "evidence_cutoff": "2026-11-27",
   "expected_symbol_count": 130,
   "first_date": "2021-02-03",
   "invalid_symbols": [],
   "last_date": "2026-11-01",
   "market": "cn",
   "missing_symbols": [
-    "301309"
+    "600276",
+    "600426"
   ],
   "pool_id": "cn_selected_equities_v3",
   "providers": [
     "akshare_sina_financial_report_cninfo_time"
   ],
   "quarantined_symbols": [],
-  "ready_symbol_count": 129,
+  "ready_symbol_count": 128,
   "research_only": true,
   "schema_version": "1.0",
   "status": "partial",

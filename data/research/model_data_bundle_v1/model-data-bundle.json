@@ -1,6 +1,6 @@
 {
-  "built_at": "2026-11-27T18:37:35+00:00",
-  "bundle_id": "9ee3ad706335fe7a832e32cbcb15ca8996cdb6e5c51a0ceb95cb17f11ae3ec4f",
+  "built_at": "2026-12-22T18:23:48+00:00",
+  "bundle_id": "c58a6620cdeefdc1e0567509e0a76fd93927be5a34b7fd84c65ca632f7b2ac03",
   "components": [
     {
       "component_id": "corporate_actions.cn_selected_equities_v3",
@@ -9,10 +9,10 @@
       "details": {
         "coverage_byte_size": 72442,
         "coverage_path": "corporate_actions/coverage.json",
-        "coverage_sha256": "3d6dbe8908612d89fb4f41b3b2f27f5768c8b3e81b88985dbfd2fc21c714762b",
-        "events_byte_size": 2743103,
+        "coverage_sha256": "a500b6af4bd31ea1e650ca4549b1f1e1c036c410b1fe08c326d62d2fe5042d1d",
+        "events_byte_size": 2747418,
         "events_path": "corporate_actions/events.jsonl",
-        "events_sha256": "0ad0ea795d975d3c60fe2b676e9871441a2b07b47023d3ab66e339ff957ab5e4",
+        "events_sha256": "233b15138e1a1e5836b203a1f239fb3285ea62e70993c5244b6aaf4d74efe513",
         "explicit_status_count": 130,
         "status_counts": {
           "conflict": 0,
@@ -23,13 +23,13 @@
           "ready": 128
         }
       },
-      "evidence_cutoff": "2026-11-10",
+      "evidence_cutoff": "2026-11-27",
       "expected_symbol_count": 130,
       "first_date": "1991-03-03",
       "invalid_symbols": [],
-      "last_date": "2026-11-10",
+      "last_date": "2026-11-24",
       "manifest_path": "sources/cn_events/corporate_actions/component_manifest.json",
-      "manifest_sha256": "8efff0a173f0c3d495c25292185975a2753a10bf87a5a4322ae061d83b8a05bd",
+      "manifest_sha256": "5d6fafb9b27522bf45a3e8ac890fff6d3e4c9da44e48496dc98c4795fffb55e9",
       "market": "cn",
       "missing_symbols": [],
       "not_yet_applicable_symbols": [],
@@ -91,13 +91,13 @@
       "component_kind": "factor_panel",
       "coverage_ratio": 1.0,
       "details": {},
-      "evidence_cutoff": "2026-11-10",
+      "evidence_cutoff": "2026-11-27",
       "expected_symbol_count": 130,
       "first_date": "2021-01-01",
       "invalid_symbols": [],
-      "last_date": "2026-11-10",
+      "last_date": "2026-11-27",
       "manifest_path": "sources/cn_alpha158/alpha158/factor_panel_manifest.json",
-      "manifest_sha256": "04edccb976153fdda485f81692841924166a280841e4dfae5286c1e569ef9f94",
+      "manifest_sha256": "fe0e6dcc14c0c0aae41d5a789202470665f78f3c451bf269373bc8c2f58529de",
       "market": "cn",
       "missing_symbols": [],
       "not_yet_applicable_symbols": [],
@@ -115,34 +115,35 @@
     {
       "component_id": "fundamentals.cn_selected_equities_v3",
       "component_kind": "fundamental_coverage",
-      "coverage_ratio": 0.9923076923076923,
+      "coverage_ratio": 0.9846153846153847,
       "details": {
-        "coverage_byte_size": 85781,
+        "coverage_byte_size": 85706,
         "coverage_path": "fundamentals/coverage.json",
-        "coverage_sha256": "9c650b4184f32a01784fc17016069938a48797acbfeb542e815fb7aa7298c7bc",
-        "events_byte_size": 18270392,
+        "coverage_sha256": "3d013c2b57ec5029275eced1e6ca3ba9f3bc71396927c1714dc35ba42fd0d3cc",
+        "events_byte_size": 18095238,
         "events_path": "fundamentals/events.jsonl",
-        "events_sha256": "6dacce72a33cce347a6e99c8a714bfbf5ee38a94c1b6791159b6d806b8028dd1",
+        "events_sha256": "35b0dc0204113a7812a3f8ad5750b9c2a11c10c71ba7ca6a693590d1bd0dc00b",
         "explicit_status_count": 130,
         "status_counts": {
           "conflict": 0,
           "identity_missing": 0,
           "no_event_observed": 0,
           "partial": 0,
-          "provider_missing": 1,
-          "ready": 129
+          "provider_missing": 2,
+          "ready": 128
         }
       },
-      "evidence_cutoff": "2026-11-10",
+      "evidence_cutoff": "2026-11-27",
       "expected_symbol_count": 130,
       "first_date": "2021-02-03",
       "invalid_symbols": [],
       "last_date": "2026-11-01",
       "manifest_path": "sources/cn_events/fundamentals/component_manifest.json",
-      "manifest_sha256": "b6af836a78738003b20d7749492ea4a1415ae7be54058e7883131c91a949a655",
+      "manifest_sha256": "fae1a0d7e4eb783c65120145c153005160d3672a5f00754c10cada9837f8af53",
       "market": "cn",
       "missing_symbols": [
-        "301309"
+        "600276",
+        "600426"
       ],
       "not_yet_applicable_symbols": [],
       "pool_id": "cn_selected_equities_v3",
@@ -151,7 +152,7 @@
         "AKSHARE_SINA_FINANCIAL_REPORT_CNINFO_TIME"
       ],
       "quarantined_symbols": [],
-      "ready_symbol_count": 129,
+      "ready_symbol_count": 128,
       "research_only": true,
       "status": "partial",
       "trade_ready": false
@@ -206,23 +207,23 @@
       "coverage_ratio": 1.0,
       "details": {
         "benchmark": "000300",
-        "candidate_observation_cutoff": "2026-11-27",
+        "candidate_observation_cutoff": "2026-12-22",
         "candidate_observation_start": "2026-04-16",
         "promotion_blocker": null,
         "promotion_eligible": true,
-        "provider_identity_sha256": "0f475060c6755efa508609ca55ead1c27dc7c7978b7c46d74e0bac086d704c33",
-        "requested_cutoff": "2026-11-27",
-        "retained_common_history_end": "2026-11-27",
+        "provider_identity_sha256": "9f801dab12c6292313c059af19f43b87ef2841eb2ae09017c7b96a500ceb69b1",
+        "requested_cutoff": "2026-12-22",
+        "retained_common_history_end": "2026-12-22",
         "source_status": "selected_pool_price_refresh_ready",
         "terminal_history_symbols": []
       },
-      "evidence_cutoff": "2026-11-27",
+      "evidence_cutoff": "2026-12-22",
       "expected_symbol_count": 130,
       "first_date": "2026-04-16",
       "invalid_symbols": [],
-      "last_date": "2026-11-27",
+      "last_date": "2026-12-22",
       "manifest_path": "components/cn-selected-pool-prices.json",
-      "manifest_sha256": "e8e9d39f1198cd1d5f37b14a10a3c0c546ba250ddfc352d7a2ceaa7584776b4a",
+      "manifest_sha256": "0379599621d3e02c25c0e31e8f38d9378baaf9a171f49baf60995036c407ef88",
       "market": "cn",
       "missing_symbols": [],
       "not_yet_applicable_symbols": [],
@@ -231,9 +232,7 @@
       "providers": [
         "AKSHARE",
         "AKSHARE_SINA",
-        "AKSHARE_SINA_FUND",
-        "TENCENT_QFQ_HISTORY",
-        "TUSHARE"
+        "TENCENT_QFQ_HISTORY"
       ],
       "quarantined_symbols": [],
       "ready_symbol_count": 130,
@@ -247,25 +246,25 @@
       "coverage_ratio": 1.0,
       "details": {
         "benchmark": "QQQ",
-        "candidate_observation_cutoff": "2026-11-19",
+        "candidate_observation_cutoff": "2026-12-21",
         "candidate_observation_start": "2025-06-05",
         "promotion_blocker": null,
         "promotion_eligible": true,
-        "provider_identity_sha256": "ec1e9bcc14784d4087c55e2aca4a1fe12099d53912d55f2ea2ec17b823666d9c",
-        "requested_cutoff": "2026-11-19",
+        "provider_identity_sha256": "41dccfb11160c7becd9c04c6aaeab319ee2e7a12b01ee30709b3ade4870bc6c0",
+        "requested_cutoff": "2026-12-21",
         "retained_common_history_end": "2026-08-04",
         "source_status": "selected_pool_price_refresh_ready",
         "terminal_history_symbols": [
           "EA"
         ]
       },
-      "evidence_cutoff": "2026-11-19",
+      "evidence_cutoff": "2026-12-21",
       "expected_symbol_count": 87,
       "first_date": "2025-06-05",
       "invalid_symbols": [],
-      "last_date": "2026-11-19",
+      "last_date": "2026-12-21",
       "manifest_path": "components/us-selected-pool-prices.json",
-      "manifest_sha256": "18259853576f295a6507080213ad7c93816660fc3d5753208471b13b293b5c8d",
+      "manifest_sha256": "7eb330939fdc2edb45cb1fa95d47b7cceb7af4a536ac56df214b96977e5642cb",
       "market": "us",
       "missing_symbols": [],
       "not_yet_applicable_symbols": [],
@@ -322,20 +321,20 @@
   ],
   "contract_id": "model_data_bundle_v1",
   "contract_path": "configs/data_contracts/model_data_bundle_v1.yaml",
-  "contract_sha256": "a4f7d3e352adcd994e74e1152e27a9a241ea307c04578b6f1ca2258fa81b7ac5",
-  "evidence_cutoff": "2026-11-27",
+  "contract_sha256": "a356f0576ea23058ab5ee08b6fc172715cce89f5244e56534a7b5c775dc368e0",
+  "evidence_cutoff": "2026-12-22",
   "frontend_indexes": {
     "data_components": {
       "path": "data-components.json",
-      "sha256": "ff9a06dcc1f6a5bd6b1669583c1cc3fbcf2b7d8eed4f6ded00e3dacea2297f0a"
+      "sha256": "53e136f84b17fbb313df69800cd681a80c9e7b9da4e591d960fac4e343443165"
     },
     "model_data_readiness": {
       "path": "model-data-readiness.json",
-      "sha256": "6e53c7361b7882fdd372d51718ae422331d21a1890d48aa5b79bc24a918dc8c1"
+      "sha256": "b2c271267a9cb6a18a422324c4bb33c4f840797d7e6cb2459c92d166b87cfe89"
     },
     "training_profiles": {
       "path": "training-profiles.json",
-      "sha256": "1dec1eb7a76346da54ae9e7b81d3bece90606d86dd8d6e192df8b837164f19cf"
+      "sha256": "6ad9cccdedfcb5906b6a7c571f13acf49d58cb601592003998eb4aaccd517d6a"
     }
   },
   "research_only": true,
@@ -343,7 +342,7 @@
   "source_receipts": [
     {
       "path": "sources/governed-source-receipt.json",
-      "sha256": "991b560a4a033d469515bf5f43084c8d3cf2e7839feee171fbf3180fe7b6e4b9",
+      "sha256": "434b39d8b0c08833fe444b9345ad1b465fb494cab8b6f1338a2a434895b60170",
       "source_ids": [
         "cn_alpha158",
         "cn_events",
@@ -366,6 +365,7 @@
       "cn_selected_price_only_v1",
       "cn_selected_price_plus_fundamentals_v1",
       "qqqi_qqq_tqqq_rotation_v1",
+      "us_selected_ohlcv_factors_v1",
       "us_selected_price_only_v1",
       "us_selected_price_plus_fundamentals_v1"
     ]
@@ -399,23 +399,23 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "000300",
-              "candidate_observation_cutoff": "2026-11-27",
+              "candidate_observation_cutoff": "2026-12-22",
               "candidate_observation_start": "2026-04-16",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "0f475060c6755efa508609ca55ead1c27dc7c7978b7c46d74e0bac086d704c33",
-              "requested_cutoff": "2026-11-27",
-              "retained_common_history_end": "2026-11-27",
+              "provider_identity_sha256": "9f801dab12c6292313c059af19f43b87ef2841eb2ae09017c7b96a500ceb69b1",
+              "requested_cutoff": "2026-12-22",
+              "retained_common_history_end": "2026-12-22",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": []
             },
-            "evidence_cutoff": "2026-11-27",
+            "evidence_cutoff": "2026-12-22",
             "expected_symbol_count": 130,
             "first_date": "2026-04-16",
             "invalid_symbols": [],
-            "last_date": "2026-11-27",
+            "last_date": "2026-12-22",
             "manifest_path": "components/cn-selected-pool-prices.json",
-            "manifest_sha256": "e8e9d39f1198cd1d5f37b14a10a3c0c546ba250ddfc352d7a2ceaa7584776b4a",
+            "manifest_sha256": "0379599621d3e02c25c0e31e8f38d9378baaf9a171f49baf60995036c407ef88",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -424,9 +424,7 @@
             "providers": [
               "AKSHARE",
               "AKSHARE_SINA",
-              "AKSHARE_SINA_FUND",
-              "TENCENT_QFQ_HISTORY",
-              "TUSHARE"
+              "TENCENT_QFQ_HISTORY"
             ],
             "quarantined_symbols": [],
             "ready_symbol_count": 130,
@@ -452,13 +450,13 @@
             "component_kind": "factor_panel",
             "coverage_ratio": 1.0,
             "details": {},
-            "evidence_cutoff": "2026-11-10",
+            "evidence_cutoff": "2026-11-27",
             "expected_symbol_count": 130,
             "first_date": "2021-01-01",
             "invalid_symbols": [],
-            "last_date": "2026-11-10",
+            "last_date": "2026-11-27",
             "manifest_path": "sources/cn_alpha158/alpha158/factor_panel_manifest.json",
-            "manifest_sha256": "04edccb976153fdda485f81692841924166a280841e4dfae5286c1e569ef9f94",
+            "manifest_sha256": "fe0e6dcc14c0c0aae41d5a789202470665f78f3c451bf269373bc8c2f58529de",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -506,23 +504,23 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "000300",
-              "candidate_observation_cutoff": "2026-11-27",
+              "candidate_observation_cutoff": "2026-12-22",
               "candidate_observation_start": "2026-04-16",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "0f475060c6755efa508609ca55ead1c27dc7c7978b7c46d74e0bac086d704c33",
-              "requested_cutoff": "2026-11-27",
-              "retained_common_history_end": "2026-11-27",
+              "provider_identity_sha256": "9f801dab12c6292313c059af19f43b87ef2841eb2ae09017c7b96a500ceb69b1",
+              "requested_cutoff": "2026-12-22",
+              "retained_common_history_end": "2026-12-22",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": []
             },
-            "evidence_cutoff": "2026-11-27",
+            "evidence_cutoff": "2026-12-22",
             "expected_symbol_count": 130,
             "first_date": "2026-04-16",
             "invalid_symbols": [],
-            "last_date": "2026-11-27",
+            "last_date": "2026-12-22",
             "manifest_path": "components/cn-selected-pool-prices.json",
-            "manifest_sha256": "e8e9d39f1198cd1d5f37b14a10a3c0c546ba250ddfc352d7a2ceaa7584776b4a",
+            "manifest_sha256": "0379599621d3e02c25c0e31e8f38d9378baaf9a171f49baf60995036c407ef88",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -531,9 +529,7 @@
             "providers": [
               "AKSHARE",
               "AKSHARE_SINA",
-              "AKSHARE_SINA_FUND",
-              "TENCENT_QFQ_HISTORY",
-              "TUSHARE"
+              "TENCENT_QFQ_HISTORY"
             ],
             "quarantined_symbols": [],
             "ready_symbol_count": 130,
@@ -574,23 +570,23 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "000300",
-              "candidate_observation_cutoff": "2026-11-27",
+              "candidate_observation_cutoff": "2026-12-22",
               "candidate_observation_start": "2026-04-16",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "0f475060c6755efa508609ca55ead1c27dc7c7978b7c46d74e0bac086d704c33",
-              "requested_cutoff": "2026-11-27",
-              "retained_common_history_end": "2026-11-27",
+              "provider_identity_sha256": "9f801dab12c6292313c059af19f43b87ef2841eb2ae09017c7b96a500ceb69b1",
+              "requested_cutoff": "2026-12-22",
+              "retained_common_history_end": "2026-12-22",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": []
             },
-            "evidence_cutoff": "2026-11-27",
+            "evidence_cutoff": "2026-12-22",
             "expected_symbol_count": 130,
             "first_date": "2026-04-16",
             "invalid_symbols": [],
-            "last_date": "2026-11-27",
+            "last_date": "2026-12-22",
             "manifest_path": "components/cn-selected-pool-prices.json",
-            "manifest_sha256": "e8e9d39f1198cd1d5f37b14a10a3c0c546ba250ddfc352d7a2ceaa7584776b4a",
+            "manifest_sha256": "0379599621d3e02c25c0e31e8f38d9378baaf9a171f49baf60995036c407ef88",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -599,9 +595,7 @@
             "providers": [
               "AKSHARE",
               "AKSHARE_SINA",
-              "AKSHARE_SINA_FUND",
-              "TENCENT_QFQ_HISTORY",
-              "TUSHARE"
+              "TENCENT_QFQ_HISTORY"
             ],
             "quarantined_symbols": [],
             "ready_symbol_count": 130,
@@ -625,34 +619,35 @@
           "observed": {
             "component_id": "fundamentals.cn_selected_equities_v3",
             "component_kind": "fundamental_coverage",
-            "coverage_ratio": 0.9923076923076923,
+            "coverage_ratio": 0.9846153846153847,
             "details": {
-              "coverage_byte_size": 85781,
+              "coverage_byte_size": 85706,
               "coverage_path": "fundamentals/coverage.json",
-              "coverage_sha256": "9c650b4184f32a01784fc17016069938a48797acbfeb542e815fb7aa7298c7bc",
-              "events_byte_size": 18270392,
+              "coverage_sha256": "3d013c2b57ec5029275eced1e6ca3ba9f3bc71396927c1714dc35ba42fd0d3cc",
+              "events_byte_size": 18095238,
               "events_path": "fundamentals/events.jsonl",
-              "events_sha256": "6dacce72a33cce347a6e99c8a714bfbf5ee38a94c1b6791159b6d806b8028dd1",
+              "events_sha256": "35b0dc0204113a7812a3f8ad5750b9c2a11c10c71ba7ca6a693590d1bd0dc00b",
               "explicit_status_count": 130,
               "status_counts": {
                 "conflict": 0,
                 "identity_missing": 0,
                 "no_event_observed": 0,
                 "partial": 0,
-                "provider_missing": 1,
-                "ready": 129
+                "provider_missing": 2,
+                "ready": 128
               }
             },
-            "evidence_cutoff": "2026-11-10",
+            "evidence_cutoff": "2026-11-27",
             "expected_symbol_count": 130,
             "first_date": "2021-02-03",
             "invalid_symbols": [],
             "last_date": "2026-11-01",
             "manifest_path": "sources/cn_events/fundamentals/component_manifest.json",
-            "manifest_sha256": "b6af836a78738003b20d7749492ea4a1415ae7be54058e7883131c91a949a655",
+            "manifest_sha256": "fae1a0d7e4eb783c65120145c153005160d3672a5f00754c10cada9837f8af53",
             "market": "cn",
             "missing_symbols": [
-              "301309"
+              "600276",
+              "600426"
             ],
             "not_yet_applicable_symbols": [],
             "pool_id": "cn_selected_equities_v3",
@@ -661,7 +656,7 @@
               "AKSHARE_SINA_FINANCIAL_REPORT_CNINFO_TIME"
             ],
             "quarantined_symbols": [],
-            "ready_symbol_count": 129,
+            "ready_symbol_count": 128,
             "research_only": true,
             "status": "partial",
             "trade_ready": false
@@ -686,10 +681,10 @@
             "details": {
               "coverage_byte_size": 72442,
               "coverage_path": "corporate_actions/coverage.json",
-              "coverage_sha256": "3d6dbe8908612d89fb4f41b3b2f27f5768c8b3e81b88985dbfd2fc21c714762b",
-              "events_byte_size": 2743103,
+              "coverage_sha256": "a500b6af4bd31ea1e650ca4549b1f1e1c036c410b1fe08c326d62d2fe5042d1d",
+              "events_byte_size": 2747418,
               "events_path": "corporate_actions/events.jsonl",
-              "events_sha256": "0ad0ea795d975d3c60fe2b676e9871441a2b07b47023d3ab66e339ff957ab5e4",
+              "events_sha256": "233b15138e1a1e5836b203a1f239fb3285ea62e70993c5244b6aaf4d74efe513",
               "explicit_status_count": 130,
               "status_counts": {
                 "conflict": 0,
@@ -700,13 +695,13 @@
                 "ready": 128
               }
             },
-            "evidence_cutoff": "2026-11-10",
+            "evidence_cutoff": "2026-11-27",
             "expected_symbol_count": 130,
             "first_date": "1991-03-03",
             "invalid_symbols": [],
-            "last_date": "2026-11-10",
+            "last_date": "2026-11-24",
             "manifest_path": "sources/cn_events/corporate_actions/component_manifest.json",
-            "manifest_sha256": "8efff0a173f0c3d495c25292185975a2753a10bf87a5a4322ae061d83b8a05bd",
+            "manifest_sha256": "5d6fafb9b27522bf45a3e8ac890fff6d3e4c9da44e48496dc98c4795fffb55e9",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -822,25 +817,25 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "QQQ",
-              "candidate_observation_cutoff": "2026-11-19",
+              "candidate_observation_cutoff": "2026-12-21",
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ec1e9bcc14784d4087c55e2aca4a1fe12099d53912d55f2ea2ec17b823666d9c",
-              "requested_cutoff": "2026-11-19",
+              "provider_identity_sha256": "41dccfb11160c7becd9c04c6aaeab319ee2e7a12b01ee30709b3ade4870bc6c0",
+              "requested_cutoff": "2026-12-21",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": [
                 "EA"
               ]
             },
-            "evidence_cutoff": "2026-11-19",
+            "evidence_cutoff": "2026-12-21",
             "expected_symbol_count": 87,
             "first_date": "2025-06-05",
             "invalid_symbols": [],
-            "last_date": "2026-11-19",
+            "last_date": "2026-12-21",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "18259853576f295a6507080213ad7c93816660fc3d5753208471b13b293b5c8d",
+            "manifest_sha256": "7eb330939fdc2edb45cb1fa95d47b7cceb7af4a536ac56df214b96977e5642cb",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -880,6 +875,144 @@
     {
       "candidate_count": 87,
       "candidate_pool_id": "us_selected_equities_v2",
+      "factor_eligibility_boundary": {
+        "allowed_price_fields": [
+          "close",
+          "high",
+          "low",
+          "open",
+          "volume"
+        ],
+        "excluded_factor_families": [
+          "reported_turnover_dependent",
+          "vwap_dependent"
+        ],
+        "scope": "ohlcv_only",
+        "vwap_dependent_factors_excluded": true,
+        "vwap_required": false
+      },
+      "failed_gates": [],
+      "market": "us",
+      "profile_id": "us_selected_ohlcv_factors_v1",
+      "references": [
+        "QQQ"
+      ],
+      "required_components": [
+        {
+          "accepted_statuses": [
+            "ready"
+          ],
+          "allow_not_yet_applicable": false,
+          "applicable_coverage_ratio": null,
+          "component_id": "prices.us_selected_equities_v2",
+          "coverage_basis": "all_symbols",
+          "gate_reasons": [],
+          "gate_status": "passed",
+          "minimum_coverage_ratio": 1.0,
+          "observed": {
+            "component_id": "prices.us_selected_equities_v2",
+            "component_kind": "selected_pool_prices",
+            "coverage_ratio": 1.0,
+            "details": {
+              "benchmark": "QQQ",
+              "candidate_observation_cutoff": "2026-12-21",
+              "candidate_observation_start": "2025-06-05",
+              "promotion_blocker": null,
+              "promotion_eligible": true,
+              "provider_identity_sha256": "41dccfb11160c7becd9c04c6aaeab319ee2e7a12b01ee30709b3ade4870bc6c0",
+              "requested_cutoff": "2026-12-21",
+              "retained_common_history_end": "2026-08-04",
+              "source_status": "selected_pool_price_refresh_ready",
+              "terminal_history_symbols": [
+                "EA"
+              ]
+            },
+            "evidence_cutoff": "2026-12-21",
+            "expected_symbol_count": 87,
+            "first_date": "2025-06-05",
+            "invalid_symbols": [],
+            "last_date": "2026-12-21",
+            "manifest_path": "components/us-selected-pool-prices.json",
+            "manifest_sha256": "7eb330939fdc2edb45cb1fa95d47b7cceb7af4a536ac56df214b96977e5642cb",
+            "market": "us",
+            "missing_symbols": [],
+            "not_yet_applicable_symbols": [],
+            "pool_id": "us_selected_equities_v2",
+            "professional_source_ready": null,
+            "providers": [
+              "CBOE_PUBLIC",
+              "YFINANCE"
+            ],
+            "quarantined_symbols": [],
+            "ready_symbol_count": 87,
+            "research_only": true,
+            "status": "ready",
+            "trade_ready": false
+          }
+        },
+        {
+          "accepted_statuses": [
+            "partial",
+            "ready"
+          ],
+          "allow_not_yet_applicable": false,
+          "applicable_coverage_ratio": null,
+          "component_id": "corporate_actions.us_selected_equities_v2",
+          "coverage_basis": "all_symbols",
+          "gate_reasons": [],
+          "gate_status": "passed",
+          "minimum_coverage_ratio": 1.0,
+          "observed": {
+            "component_id": "corporate_actions.us_selected_equities_v2",
+            "component_kind": "corporate_action_coverage",
+            "coverage_ratio": 1.0,
+            "details": {
+              "coverage_byte_size": 44651,
+              "coverage_path": "corporate_actions/coverage.json",
+              "coverage_sha256": "ab9435557e4c1bdd65f30ecae2f11e33494336d16b04a3f8c0aa3e484d8a0b66",
+              "events_byte_size": 3261558,
+              "events_path": "corporate_actions/events.jsonl",
+              "events_sha256": "acc2865604563bb4500f8427ba703c4a2900becb6b5027840df5bf096fa7f42e",
+              "explicit_status_count": 87,
+              "status_counts": {
+                "conflict": 0,
+                "identity_missing": 0,
+                "no_event_observed": 22,
+                "partial": 0,
+                "provider_missing": 0,
+                "ready": 65
+              }
+            },
+            "evidence_cutoff": "2026-11-10",
+            "expected_symbol_count": 87,
+            "first_date": "1962-02-06",
+            "invalid_symbols": [],
+            "last_date": "2026-11-10",
+            "manifest_path": "sources/us_events/corporate_actions/component_manifest.json",
+            "manifest_sha256": "5309f0c7fc9d688e3b638c14e4c47de16e459518a72b1f0f15d66cdc961c003a",
+            "market": "us",
+            "missing_symbols": [],
+            "not_yet_applicable_symbols": [],
+            "pool_id": "us_selected_equities_v2",
+            "professional_source_ready": null,
+            "providers": [
+              "YFINANCE_ACTIONS"
+            ],
+            "quarantined_symbols": [],
+            "ready_symbol_count": 87,
+            "research_only": true,
+            "status": "ready",
+            "trade_ready": false
+          }
+        }
+      ],
+      "research_only": true,
+      "status": "ready",
+      "trade_ready": false
+    },
+    {
+      "candidate_count": 87,
+      "candidate_pool_id": "us_selected_equities_v2",
       "failed_gates": [],
       "market": "us",
       "profile_id": "us_selected_price_only_v1",
@@ -904,25 +1037,25 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "QQQ",
-              "candidate_observation_cutoff": "2026-11-19",
+              "candidate_observation_cutoff": "2026-12-21",
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ec1e9bcc14784d4087c55e2aca4a1fe12099d53912d55f2ea2ec17b823666d9c",
-              "requested_cutoff": "2026-11-19",
+              "provider_identity_sha256": "41dccfb11160c7becd9c04c6aaeab319ee2e7a12b01ee30709b3ade4870bc6c0",
+              "requested_cutoff": "2026-12-21",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": [
                 "EA"
               ]
             },
-            "evidence_cutoff": "2026-11-19",
+            "evidence_cutoff": "2026-12-21",
             "expected_symbol_count": 87,
             "first_date": "2025-06-05",
             "invalid_symbols": [],
-            "last_date": "2026-11-19",
+            "last_date": "2026-12-21",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "18259853576f295a6507080213ad7c93816660fc3d5753208471b13b293b5c8d",
+            "manifest_sha256": "7eb330939fdc2edb45cb1fa95d47b7cceb7af4a536ac56df214b96977e5642cb",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -971,25 +1104,25 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "QQQ",
-              "candidate_observation_cutoff": "2026-11-19",
+              "candidate_observation_cutoff": "2026-12-21",
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ec1e9bcc14784d4087c55e2aca4a1fe12099d53912d55f2ea2ec17b823666d9c",
-              "requested_cutoff": "2026-11-19",
+              "provider_identity_sha256": "41dccfb11160c7becd9c04c6aaeab319ee2e7a12b01ee30709b3ade4870bc6c0",
+              "requested_cutoff": "2026-12-21",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": [
                 "EA"
               ]
             },
-            "evidence_cutoff": "2026-11-19",
+            "evidence_cutoff": "2026-12-21",
             "expected_symbol_count": 87,
             "first_date": "2025-06-05",
             "invalid_symbols": [],
-            "last_date": "2026-11-19",
+            "last_date": "2026-12-21",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "18259853576f295a6507080213ad7c93816660fc3d5753208471b13b293b5c8d",
+            "manifest_sha256": "7eb330939fdc2edb45cb1fa95d47b7cceb7af4a536ac56df214b96977e5642cb",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],

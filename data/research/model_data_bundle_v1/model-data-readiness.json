@@ -1,13 +1,13 @@
 {
-  "built_at": "2026-11-27T18:37:35+00:00",
-  "bundle_id": "9ee3ad706335fe7a832e32cbcb15ca8996cdb6e5c51a0ceb95cb17f11ae3ec4f",
-  "evidence_cutoff": "2026-11-27",
+  "built_at": "2026-12-22T18:23:48+00:00",
+  "bundle_id": "c58a6620cdeefdc1e0567509e0a76fd93927be5a34b7fd84c65ca632f7b2ac03",
+  "evidence_cutoff": "2026-12-22",
   "research_only": true,
   "schema_version": "1.1",
   "source_receipts": [
     {
       "path": "sources/governed-source-receipt.json",
-      "sha256": "991b560a4a033d469515bf5f43084c8d3cf2e7839feee171fbf3180fe7b6e4b9",
+      "sha256": "434b39d8b0c08833fe444b9345ad1b465fb494cab8b6f1338a2a434895b60170",
       "source_ids": [
         "cn_alpha158",
         "cn_events",
@@ -30,6 +30,7 @@
       "cn_selected_price_only_v1",
       "cn_selected_price_plus_fundamentals_v1",
       "qqqi_qqq_tqqq_rotation_v1",
+      "us_selected_ohlcv_factors_v1",
       "us_selected_price_only_v1",
       "us_selected_price_plus_fundamentals_v1"
     ]
