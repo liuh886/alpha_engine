@@ -16,6 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST = ROOT / "configs/factor_api/publication_allowlist.json"
 SCHEDULE = ROOT / "configs/factor_api/market_schedule.json"
 FIXTURE = ROOT / "tests/fixtures/factor_api/synthetic_ret5d_us_pool.json"
+FIXTURE_VOLUME = ROOT / "tests/fixtures/factor_api/synthetic_volatility_volume_us_pool.json"
+FACTOR_VOLATILITY = "ohlcv.volatility.std_ret_20d"
+FACTOR_VOLUME = "ohlcv.liquidity.volume_vs_ma_20d"
 POOL = "us_selected_equities_v2"
 
 
@@ -48,9 +51,10 @@ def test_daily_batch_is_independent_per_factor_and_records_failure(tmp_path: Pat
     def fake_governed(*, root, factor_id, factor_version, pool_id, market, as_of):
         if factor_id == "ohlcv.momentum.ret_5d":
             raise FactorComputationBlocked(["research_slice_blocked:DATA_MISSING_FOR_DATE_RANGE:AAPL"])
+        fixture = FIXTURE_VOLUME if factor_id in (FACTOR_VOLATILITY, FACTOR_VOLUME) else FIXTURE
         result = build_synthetic_factor_result(
             root=ROOT, factor_id=factor_id, factor_version=factor_version,
-            pool_id=pool_id, market=market, fixture_path=FIXTURE,
+            pool_id=pool_id, market=market, fixture_path=fixture,
         )
         assert result["as_of"] == as_of == "2026-12-21"
         return result
@@ -65,18 +69,20 @@ def test_daily_batch_is_independent_per_factor_and_records_failure(tmp_path: Pat
         "research_slice_blocked:DATA_MISSING_FOR_DATE_RANGE:AAPL"
     ]
     assert store.backend.exists(by_factor["ohlcv.momentum.ret_5d"]["failure_receipt_key"])
-    assert by_factor["ohlcv.momentum.ret_3d"]["status"] == "published"
-    assert by_factor["ohlcv.momentum.ret_3d"]["as_of"] == "2026-12-21"
     assert store.read_pointer("ohlcv.momentum.ret_5d", "1.0", POOL) is None
-    pointer = store.read_pointer("ohlcv.momentum.ret_3d", "1.0", POOL)
-    assert pointer is not None and pointer["as_of"] == "2026-12-21"
-    # Re-running is idempotent for the published factor and reuses the same snapshot.
+    for published_factor in ("ohlcv.momentum.ret_3d", FACTOR_VOLATILITY, FACTOR_VOLUME):
+        assert by_factor[published_factor]["status"] == "published"
+        assert by_factor[published_factor]["as_of"] == "2026-12-21"
+        pointer = store.read_pointer(published_factor, "1.0", POOL)
+        assert pointer is not None and pointer["as_of"] == "2026-12-21"
+    # Re-running is idempotent for all published factors and reuses the same snapshots.
     second = daily.run_daily(
         root=ROOT, allowlist=allowlist, schedule=schedule, store=store, now_utc=now
     )
-    published_again = next(row for row in second if row["factor_id"] == "ohlcv.momentum.ret_3d")
-    assert published_again["status"] == "already_published"
-    assert published_again["snapshot_id"] == by_factor["ohlcv.momentum.ret_3d"]["snapshot_id"]
+    for published_factor in ("ohlcv.momentum.ret_3d", FACTOR_VOLATILITY, FACTOR_VOLUME):
+        published_again = next(row for row in second if row["factor_id"] == published_factor)
+        assert published_again["status"] == "already_published"
+        assert published_again["snapshot_id"] == by_factor[published_factor]["snapshot_id"]
 
 
 def test_daily_batch_before_first_available_session_records_failures(tmp_path: Path, monkeypatch):
@@ -92,5 +98,10 @@ def test_daily_batch_before_first_available_session_records_failures(tmp_path: P
     assert all(row["status"] == "blocked" for row in results)
     assert all(row["reasons"] == ["no_data_available_session_yet"] for row in results)
     assert all(store.backend.exists(row["failure_receipt_key"]) for row in results)
-    for factor in ("ohlcv.momentum.ret_5d", "ohlcv.momentum.ret_3d"):
+    for factor in (
+        "ohlcv.momentum.ret_5d",
+        "ohlcv.momentum.ret_3d",
+        FACTOR_VOLATILITY,
+        FACTOR_VOLUME,
+    ):
         assert store.read_pointer(factor, "1.0", POOL) is None

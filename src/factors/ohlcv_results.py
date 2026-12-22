@@ -32,14 +32,49 @@ MODEL_DATA_BUNDLE = "data/research/model_data_bundle_v1/model-data-bundle.json"
 POOL_REGISTRY = "configs/pools/selected_pool_registry_v1.yaml"
 OHLCV_PROFILE_ID = "us_selected_ohlcv_factors_v1"
 
-# Implementation dispatch for the two initial descriptive momentum factors.
+# Implementation dispatch for the approved descriptive OHLCV factor samples.
 # The canonical definition (library + implementation_hash) remains owned by
 # src/factors/library.py; this table only maps an existing formula to code.
-MOMENTUM_LAGS: dict[str, int] = {
-    "ohlcv.momentum.ret_5d": 5,
-    "ohlcv.momentum.ret_3d": 3,
+IMPLEMENTATIONS: dict[str, dict[str, Any]] = {
+    "ohlcv.momentum.ret_5d": {
+        "kind": "momentum_return",
+        "field": "close",
+        "lag": 5,
+        "required_positions": 6,
+        "minimum_lookback": 5,
+        "expression": "$close/Ref($close,5)-1",
+        "unit": "decimal_return",
+    },
+    "ohlcv.momentum.ret_3d": {
+        "kind": "momentum_return",
+        "field": "close",
+        "lag": 3,
+        "required_positions": 4,
+        "minimum_lookback": 3,
+        "expression": "$close/Ref($close,3)-1",
+        "unit": "decimal_return",
+    },
+    "ohlcv.volatility.std_ret_20d": {
+        "kind": "return_std",
+        "field": "close",
+        "window": 20,
+        "lag": 20,
+        "required_positions": 21,
+        "minimum_lookback": 21,
+        "expression": "Std($close/Ref($close,1)-1,20)",
+        "unit": "decimal_return_std",
+    },
+    "ohlcv.liquidity.volume_vs_ma_20d": {
+        "kind": "volume_ratio",
+        "field": "volume",
+        "window": 20,
+        "required_positions": 20,
+        "minimum_lookback": 20,
+        "expression": "$volume/Mean($volume,20)-1",
+        "unit": "decimal_ratio_delta",
+    },
 }
-VALID_VALUE_LAG_NAMES = {"ohlcv.momentum.ret_5d": "5", "ohlcv.momentum.ret_3d": "3"}
+SUPPORTED_FACTOR_IDS = tuple(IMPLEMENTATIONS)
 
 VALID_ROW = "valid"
 NOT_LISTED = "not_listed"
@@ -86,30 +121,44 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return payload
 
 
-def momentum_window_spec(factor_id: str, definition: FactorDefinition) -> dict[str, Any]:
+def factor_window_spec(factor_id: str, definition: FactorDefinition) -> dict[str, Any]:
     """Validate that the canonical definition matches the implemented formula."""
 
-    lag = MOMENTUM_LAGS.get(factor_id)
-    if lag is None:
+    spec = IMPLEMENTATIONS.get(factor_id)
+    if spec is None:
         raise FactorComputationBlocked([f"unsupported_factor_implementation:{factor_id}"])
-    expected_expression = f"$close/Ref($close,{lag})-1"
-    if str(definition.expression).replace(" ", "") != expected_expression:
+    expected_expression = str(spec["expression"])
+    if str(definition.expression).replace(" ", "") != expected_expression.replace(" ", ""):
         raise FactorComputationBlocked(
             [f"definition_expression_mismatch:{factor_id}:expected={expected_expression}"]
         )
-    if tuple(definition.required_fields) != ("close",):
+    if tuple(definition.required_fields) != (str(spec["field"]),):
         raise FactorComputationBlocked([f"definition_required_fields_mismatch:{factor_id}"])
-    if int(definition.minimum_lookback) != lag:
+    if int(definition.minimum_lookback) != int(spec["minimum_lookback"]):
         raise FactorComputationBlocked([f"definition_lookback_mismatch:{factor_id}"])
     if definition.adjustment_requirement != "adjusted":
         raise FactorComputationBlocked([f"definition_adjustment_requirement_mismatch:{factor_id}"])
     if "us" not in definition.markets:
         raise FactorComputationBlocked([f"definition_market_mismatch:{factor_id}"])
-    return {
-        "lag": lag,
-        "required_price_positions": lag + 1,
+    result: dict[str, Any] = {
+        "kind": str(spec["kind"]),
+        "field": str(spec["field"]),
+        "required_positions": int(spec["required_positions"]),
         "expression": expected_expression,
+        "unit": str(spec["unit"]),
     }
+    if "lag" in spec:
+        result["lag"] = int(spec["lag"])
+    if "window" in spec:
+        result["window"] = int(spec["window"])
+    if spec["kind"] in {"momentum_return", "return_std"}:
+        result["required_price_positions"] = int(spec["required_positions"])
+    if spec["kind"] == "volume_ratio":
+        result["required_volume_positions"] = int(spec["required_positions"])
+    return result
+
+
+momentum_window_spec = factor_window_spec
 
 
 def resolve_factor_definition(
@@ -167,19 +216,44 @@ def _normalize_hint(raw: object) -> tuple[str | None, str | None]:
     return None, None
 
 
-def compute_cross_sectional_momentum(
+def _series_value(
+    kind: str,
+    present: Mapping[str, float],
+    session_list: Sequence[str],
+) -> float:
+    ordered = [present[session] for session in session_list]
+    if kind == "momentum_return":
+        if len(ordered) < 2 or ordered[0] <= 0:
+            raise ValueError("momentum requires positive start and end values")
+        return ordered[-1] / ordered[0] - 1.0
+    if kind == "return_std":
+        returns = [ordered[index] / ordered[index - 1] - 1.0 for index in range(1, len(ordered))]
+        if len(returns) < 2:
+            raise ValueError("sample standard deviation requires at least two returns")
+        mean = sum(returns) / len(returns)
+        variance = sum((value - mean) ** 2 for value in returns) / (len(returns) - 1)
+        return math.sqrt(variance)
+    if kind == "volume_ratio":
+        mean = sum(ordered) / len(ordered)
+        if mean <= 0:
+            raise ValueError("volume mean must be positive")
+        return ordered[-1] / mean - 1.0
+    raise ValueError(f"unsupported factor kind: {kind}")
+
+
+def compute_cross_sectional_factor(
     *,
     definition: FactorDefinition,
     pool_symbols: Sequence[str],
     sessions: Sequence[str],
-    bars: Mapping[str, Mapping[str, float | None]],
+    series: Mapping[str, Mapping[str, float | None]],
     hints: Mapping[str, object] | None = None,
 ) -> dict[str, Any]:
     """Compute rows, deterministic ranks and coverage for one cross-section."""
 
-    spec = momentum_window_spec(definition.factor_id, definition)
-    lag = int(spec["lag"])
-    required = lag + 1
+    spec = factor_window_spec(definition.factor_id, definition)
+    kind = str(spec["kind"])
+    required = int(spec["required_positions"])
     session_list = [str(session)[:10] for session in sessions]
     if len(session_list) != required:
         raise FactorComputationBlocked(
@@ -212,14 +286,14 @@ def compute_cross_sectional_momentum(
             excluded_counts[MISSING_DATA] = excluded_counts.get(MISSING_DATA, 0) + 1
             continue
 
-        symbol_bars = bars.get(symbol) or {}
+        symbol_series = series.get(symbol) or {}
         all_dates = sorted(
-            str(day)[:10] for day, value in symbol_bars.items() if _finite_positive(value) is not None
+            str(day)[:10] for day, value in symbol_series.items() if _finite_positive(value) is not None
         )
         present: dict[str, float] = {}
         for session in session_list:
-            if session in symbol_bars:
-                value = _finite_positive(symbol_bars.get(session))
+            if session in symbol_series:
+                value = _finite_positive(symbol_series.get(session))
                 if value is not None:
                     present[session] = value
 
@@ -236,9 +310,10 @@ def compute_cross_sectional_momentum(
             else:
                 reason = MISSING_DATA
         else:
-            first = present[session_list[0]]
-            last = present[session_list[-1]]
-            value = last / first - 1.0
+            try:
+                value = _series_value(kind, present, session_list)
+            except ValueError:
+                value = float("nan")
             if not math.isfinite(value):
                 reason = MISSING_DATA
             else:
@@ -284,20 +359,77 @@ def compute_cross_sectional_momentum(
         "valid": valid,
         "excluded": dict(sorted(excluded_counts.items())),
     }
-    return {
+    result = {
         "factor_id": definition.factor_id,
         "factor_version": definition.factor_version,
         "as_of": session_list[-1],
         "sessions": session_list,
-        "lag": lag,
-        "required_price_positions": required,
+        "kind": kind,
+        "field": str(spec["field"]),
+        "expression": str(spec["expression"]),
+        "required_positions": required,
         "rows": rows,
         "coverage": coverage,
         "coverage_ratio": round(valid / eligible, 6),
-        "unit": "decimal_return",
+        "unit": str(spec["unit"]),
         "rank_method": "descending_average_rank_ties_symbol_sorted",
         "unexplained_missing": 0,
     }
+    for key in ("lag", "window", "required_price_positions", "required_volume_positions"):
+        if key in spec:
+            result[key] = int(spec[key])
+    return result
+
+
+def compute_cross_sectional_momentum(
+    *,
+    definition: FactorDefinition,
+    pool_symbols: Sequence[str],
+    sessions: Sequence[str],
+    bars: Mapping[str, Mapping[str, float | None]],
+    hints: Mapping[str, object] | None = None,
+) -> dict[str, Any]:
+    return compute_cross_sectional_factor(
+        definition=definition,
+        pool_symbols=pool_symbols,
+        sessions=sessions,
+        series=bars,
+        hints=hints,
+    )
+
+
+def compute_cross_sectional_return_volatility(
+    *,
+    definition: FactorDefinition,
+    pool_symbols: Sequence[str],
+    sessions: Sequence[str],
+    closes: Mapping[str, Mapping[str, float | None]],
+    hints: Mapping[str, object] | None = None,
+) -> dict[str, Any]:
+    return compute_cross_sectional_factor(
+        definition=definition,
+        pool_symbols=pool_symbols,
+        sessions=sessions,
+        series=closes,
+        hints=hints,
+    )
+
+
+def compute_cross_sectional_volume_ratio(
+    *,
+    definition: FactorDefinition,
+    pool_symbols: Sequence[str],
+    sessions: Sequence[str],
+    volumes: Mapping[str, Mapping[str, float | None]],
+    hints: Mapping[str, object] | None = None,
+) -> dict[str, Any]:
+    return compute_cross_sectional_factor(
+        definition=definition,
+        pool_symbols=pool_symbols,
+        sessions=sessions,
+        series=volumes,
+        hints=hints,
+    )
 
 
 def resolve_pool(
@@ -477,19 +609,20 @@ def build_governed_factor_result(
         pool_symbols=symbols,
         definition=definition,
     )
-    lag = int(definition_meta["lag"])
-    need = lag + 1
+    required_positions = int(definition_meta["required_positions"])
+    field = str(definition_meta["field"])
+    kind = str(definition_meta["kind"])
     try:
         as_of_date = date.fromisoformat(as_of)
     except ValueError as exc:
         raise FactorComputationBlocked([f"invalid_as_of_date:{as_of}"]) from exc
-    start_search = (as_of_date - timedelta(days=lag * 3 + 25)).isoformat()
+    start_search = (as_of_date - timedelta(days=required_positions * 3 + 25)).isoformat()
     sessions_all = exchange_sessions(market, start_search, as_of)
     if as_of not in sessions_all:
         raise FactorComputationBlocked([f"as_of_not_exchange_session:{market}:{as_of}"])
-    if len(sessions_all) < need:
+    if len(sessions_all) < required_positions:
         raise FactorComputationBlocked(["insufficient_exchange_sessions"])
-    sessions = sessions_all[-need:]
+    sessions = sessions_all[-required_positions:]
 
     request = DataSliceRequest(
         market=market,
@@ -499,7 +632,7 @@ def build_governed_factor_result(
         end_date=as_of,
         as_of_cutoff=as_of,
         price_mode="anchored_adjusted",
-        required_fields=("close",),
+        required_fields=(field,),
         lifecycle_mask_mode="governed_panel",
     )
     try:
@@ -516,23 +649,42 @@ def build_governed_factor_result(
         raise FactorComputationBlocked(blockers, receipt=receipt)
 
     frame = result.data
-    bars: dict[str, dict[str, float | None]] = {symbol: {} for symbol in symbols}
+    series: dict[str, dict[str, float | None]] = {symbol: {} for symbol in symbols}
     for row in frame.to_dict("records"):
         symbol = str(row.get("symbol"))
         day = str(row.get("time"))[:10]
-        if symbol not in bars or day not in sessions:
+        if symbol not in series or day not in sessions:
             continue
         eligible = bool(row.get("is_eligible", True))
-        value = _finite_positive(row.get("close")) if eligible else None
-        bars[symbol][day] = value
+        value = _finite_positive(row.get(field)) if eligible else None
+        series[symbol][day] = value
     hints = _lifecycle_hints(receipt.get("symbol_lifecycle_ledger"))
-    computed = compute_cross_sectional_momentum(
-        definition=definition,
-        pool_symbols=symbols,
-        sessions=sessions,
-        bars=bars,
-        hints=hints,
-    )
+    if kind == "momentum_return":
+        computed = compute_cross_sectional_momentum(
+            definition=definition,
+            pool_symbols=symbols,
+            sessions=sessions,
+            bars=series,
+            hints=hints,
+        )
+    elif kind == "return_std":
+        computed = compute_cross_sectional_return_volatility(
+            definition=definition,
+            pool_symbols=symbols,
+            sessions=sessions,
+            closes=series,
+            hints=hints,
+        )
+    elif kind == "volume_ratio":
+        computed = compute_cross_sectional_volume_ratio(
+            definition=definition,
+            pool_symbols=symbols,
+            sessions=sessions,
+            volumes=series,
+            hints=hints,
+        )
+    else:
+        raise FactorComputationBlocked([f"unsupported_factor_implementation:{definition.factor_id}"])
     return {
         **computed,
         "market": market,
@@ -584,21 +736,56 @@ def build_synthetic_factor_result(
     if fixture_symbols != symbols:
         raise FactorComputationBlocked(["synthetic_fixture_must_cover_exact_pool"])
     sessions = [str(session)[:10] for session in fixture.get("sessions") or []]
-    lag = int(definition_meta["lag"])
-    if len(sessions) < lag + 1:
+    required_positions = int(definition_meta["required_positions"])
+    field = str(definition_meta["field"])
+    kind = str(definition_meta["kind"])
+    if len(sessions) < required_positions:
         raise FactorComputationBlocked(["synthetic_fixture_too_few_sessions"])
-    selected_sessions = sessions[-(lag + 1):]
+    selected_sessions = sessions[-required_positions:]
     bars = fixture.get("bars")
     if not isinstance(bars, dict):
         raise FactorComputationBlocked(["synthetic_fixture_bars_invalid"])
+    volume_bars = fixture.get("volume_bars")
+    if field == "volume":
+        if not isinstance(volume_bars, dict):
+            raise FactorComputationBlocked(["synthetic_fixture_volume_bars_invalid"])
+        series = volume_bars
+    else:
+        series = bars
     hints = fixture.get("status_hints") or {}
-    computed = compute_cross_sectional_momentum(
-        definition=definition,
-        pool_symbols=symbols,
-        sessions=selected_sessions,
-        bars=bars,
-        hints=hints,
-    )
+    if kind == "momentum_return":
+        computed = compute_cross_sectional_momentum(
+            definition=definition,
+            pool_symbols=symbols,
+            sessions=selected_sessions,
+            bars=series,
+            hints=hints,
+        )
+    elif kind == "return_std":
+        computed = compute_cross_sectional_return_volatility(
+            definition=definition,
+            pool_symbols=symbols,
+            sessions=selected_sessions,
+            closes=series,
+            hints=hints,
+        )
+    elif kind == "volume_ratio":
+        computed = compute_cross_sectional_volume_ratio(
+            definition=definition,
+            pool_symbols=symbols,
+            sessions=selected_sessions,
+            volumes=series,
+            hints=hints,
+        )
+    else:
+        raise FactorComputationBlocked([f"unsupported_factor_implementation:{definition.factor_id}"])
+    hash_payload: dict[str, Any] = {
+        "sessions": selected_sessions,
+        "bars": {s: bars.get(s) for s in sorted(symbols)},
+        "hints": hints,
+    }
+    if field == "volume":
+        hash_payload["volume_bars"] = {s: series.get(s) for s in sorted(symbols)}
     fixture_bytes = Path(fixture_path).read_bytes()
     return {
         **computed,
@@ -618,7 +805,7 @@ def build_synthetic_factor_result(
             "slice_id": f"synthetic:{fixture.get('fixture_id', '')}",
             "data_hash": sha256_bytes(
                 json.dumps(
-                    {"sessions": selected_sessions, "bars": {s: bars.get(s) for s in sorted(symbols)}, "hints": hints},
+                    hash_payload,
                     sort_keys=True,
                     separators=(",", ":"),
                     allow_nan=False,

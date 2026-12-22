@@ -37,6 +37,20 @@ PYTHON -m scripts.generate_factor_result `
   --computed-at 2026-12-21T23:00:00Z --published-at 2026-12-21T23:05:00Z `
   --store-root artifacts/factor_results
 
+# 20-session return volatility and relative-volume samples (same allowlist/routes)
+PYTHON -m scripts.generate_factor_result `
+  --factor-id ohlcv.volatility.std_ret_20d --version 1.0 --pool us_selected_equities_v2 `
+  --as-of 2026-12-21 --source synthetic `
+  --fixture tests/fixtures/factor_api/synthetic_volatility_volume_us_pool.json `
+  --computed-at 2026-12-21T23:00:00Z --published-at 2026-12-21T23:05:00Z `
+  --store-root artifacts/factor_results
+PYTHON -m scripts.generate_factor_result `
+  --factor-id ohlcv.liquidity.volume_vs_ma_20d --version 1.0 --pool us_selected_equities_v2 `
+  --as-of 2026-12-21 --source synthetic `
+  --fixture tests/fixtures/factor_api/synthetic_volatility_volume_us_pool.json `
+  --computed-at 2026-12-21T23:00:00Z --published-at 2026-12-21T23:05:00Z `
+  --store-root artifacts/factor_results
+
 # Governed local US87 slice (governed market evidence, observation-cutoff PIT only)
 PYTHON -m scripts.generate_factor_result `
   --factor-id ohlcv.momentum.ret_5d --version 1.0 --pool us_selected_equities_v2 `
@@ -104,8 +118,9 @@ pointer is untouched when a computation/publication fails.
 | A — CIO/shadow/CI corrections | `tests/test_daily_brief_and_shadow_governance.py` 11 passed; `tests/test_l3_shadow_ledger.py` + `test_us_x1_3_forward_projection.py` + `test_us_x1_3_preview_publication.py` + `test_ranker_current_target.py` + `test_data_update_audit.py` green; old artifacts errata utility tested append-only/idempotent. |
 | A — formal refresh (separate commit) | Replayed failing run `50865216542` provider calendar: 1532 provider sessions vs 1498 XNYS; 34 extra non-exchange dates (VIX holiday rows), window extras `2026-07-03`, `2026-09-07`, `2026-11-26`; provider grid 12-02/due 12-16 vs exchange grid 11-20/due 12-07; first divergence 07-15 vs 07-16. Fixed preview uses XNYS; 12-07 forward signal is in bounds without loosening (`[due, cutoff]`). Diagnostic output: `artifacts/factor_api_audit/us_x1_3_anchor_diagnosis_20261222.json` (local). PR #1501 catalog blob equals main; not merged. |
 | B — formula to local snapshot to API | Synthetic six-session fixture: AAPL 0.025, rank 2, full pool 87 valid / 87 eligible / 87 total; single-symbol response identical row/rank. Second factor `ret_3d` published/read on the same routes (no new route/scheduler/calculator). Governed local slice 2026-11-19: 87 total / 86 eligible / 86 valid / 1 not_applicable; snapshot published as historical backfill, latest pointer kept 2026-12-21. |
+| B2 — price/risk/volume samples | `ohlcv.volatility.std_ret_20d` (21 sessions) and `ohlcv.liquidity.volume_vs_ma_20d` (20 sessions) published via same allowlist/routes with receipts+approvals; synthetic fixture all 87 valid; governed 2026-11-19 slice 87 total / 86 eligible / 86 valid / 1 not_applicable, latest pointer kept 2026-12-21. Factor cards: `docs/evidence/factor_api/factor_card_ohlcv_volatility_std_ret_20d.md`, `docs/evidence/factor_api/factor_card_ohlcv_liquidity_volume_vs_ma_20d.md`. |
 | C — private storage/daily/faults | Tests cover two normal days, missing data (failure receipt, pointer retained), delayed/stale (503 stale then fresh), same-day correction revision 2 + known_at history, concurrent older task kept_newer, weekend/early-close schedule, revocation before store read, digest corruption -> 503 then exact-byte recovery, rollback audit. Daily runner independent per factor and idempotent. |
-| D — research acceptance/private-prep | Factor card with raw evidence links (`docs/evidence/factor_api/factor_card_ohlcv_momentum_ret_5d.md`), failure samples summary, deployment checklist/revocation runbook (`deploy/factor_api/README.md`), research protocol + validation module/tests, US x1.3 paired execution reconciliation + frozen spec/tests. |
+| D — research acceptance/private-prep | Factor cards with raw evidence links: `factor_card_ohlcv_momentum_ret_5d.md`, `factor_card_ohlcv_volatility_std_ret_20d.md`, `factor_card_ohlcv_liquidity_volume_vs_ma_20d.md`; failure samples summary, deployment checklist/revocation runbook (`deploy/factor_api/README.md`, `deploy/factor_api/DEPLOYMENT_PLAN.md`), research protocol + validation module/tests, US x1.3 paired execution reconciliation + frozen spec/tests. |
 | Live HTTP loopback smoke | Real `serve_factor_api` on 127.0.0.1:8791 with stdlib client: list 2 factors; latest AAPL fresh 2026-12-21 value 0.025 rank 2; full 87 rows; second factor 87 rows; history returned 2026-11-19 r1 and 2026-12-21 r1; snapshot historical 200; missing symbol 404; 20 GET median 8.2 ms, p95 26.9 ms (stdlib ASGI HTTP server), body 753 bytes. |
 | Offline/no-compute proof | Subprocess import of `src.factor_api.app` loads none of pandas/numpy/qlib/yfinance/sklearn/xgboost/lightgbm/akshare/baostock/efinance/exchange_calendars/pydantic; 100 ASGI GETs do 0 writes/replaces/deletes, bounded reads only, 0 computation calls. |
 
@@ -133,7 +148,7 @@ Config audit (secret names/scopes, no values): `docs/evidence/factor_api/config_
 | Scope | Status | Basis / remaining verification |
 | --- | --- | --- |
 | Local read-only API | **PASS (local)** | Real loopback HTTP + ASGI tests; contract validation, auth, freshness, history, integrity, rate limit; no remote host verified. |
-| Unattended update | **LOCAL ONLY / REMOTE NOT VERIFIED** | Daily bounded entry + schedule/deadline tests + failure receipts + idempotency; workflow template only (budget 25/25); requires authorized workflow step, private store credentials and ≥2 real update days with this machine off. |
+| Unattended update | **LOCAL ONLY / REMOTE NOT VERIFIED** | Daily bounded entry + schedule/deadline tests + failure receipts + idempotency; workflow template only (budget 16/16 after convergence; attach to existing workflow, no new workflow); requires authorized workflow step, private store credentials and ≥2 real update days with this machine off. |
 | Personal private remote access | **NOT EXECUTED** | Loopback reference server only; no TLS/reverse proxy/OIDC/remote host provisioning or external-client test performed. |
 | Third-party distribution | **NOT AUTHORIZED** | Allowlist audience is `owner_private` only; source/derived redistribution license, audience, revocation and quota review not performed. |
 | Factor predictive evidence | **NOT ESTABLISHED** | `evidence_status=unvalidated_formula`; descriptive sample only; factor validation module reports uncertainty/no auto-promotion; no alpha claim. |
@@ -156,9 +171,9 @@ Config audit (secret names/scopes, no values): `docs/evidence/factor_api/config_
 1. **Remote authorization**: provision private RFC1918 host or private runner, TLS
    reverse proxy/OIDC, separate writer/reader identities, private store bucket;
    run external-client check and revocation drill remotely.
-2. **Workflow budget**: 25/25 consumed; adding a daily factor step requires
-   retiring/merging an existing workflow or modifying the existing selected-pool
-   refresh workflow after Owner review. Template only in deploy/README.
+2. **Workflow budget**: 16/16 consumed after convergence; attach the daily
+   factor step to the existing selected-pool refresh workflow after Owner
+   review (no new workflow file). Template only in deploy/README.
 3. **S3 adapter**: implemented with lazy optional `boto3` and conditional puts;
    not exercised against real object storage; verify versioning/conditional write
    and read-only API credentials.

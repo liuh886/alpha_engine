@@ -1,0 +1,20 @@
+{
+ "approval_id": "approve-private-descriptive-ohlcv_liquidity_volume_vs_ma_20d_v1_0-20261223",
+ "approved_at_utc": "2026-12-23T00:00:00Z",
+ "approved_by": "owner",
+ "audience": [
+  "owner_private"
+ ],
+ "data_classification": "descriptive_private_only",
+ "definition_hash": "db0144914d27d3afe39c90fb8cceb6d4604c4cde56d5b35b7a1c3edbda7fe8e8",
+ "factor_id": "ohlcv.liquidity.volume_vs_ma_20d",
+ "factor_version": "1.0",
+ "market": "us",
+ "pool_id": "us_selected_equities_v2",
+ "pool_version": "a80030e3410f38ab29add7da4a93093221f5cbaaa2c5e76c0ed5e854837e435a",
+ "research_only": true,
+ "research_receipt_sha256": "42e4163ef01074ad2438c3f7759443653ebe6c0f7a5326661d9d63952a8fed5c",
+ "schema_version": "factor_publication_approval_v1",
+ "scope": "Local private descriptive sample; no third-party distribution; not alpha evidence.",
+ "trade_ready": false
+}

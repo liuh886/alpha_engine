@@ -4,7 +4,9 @@
     "owner_private": {
       "allowed_factors": [
         {"factor_id": "ohlcv.momentum.ret_5d", "factor_version": "1.0"},
-        {"factor_id": "ohlcv.momentum.ret_3d", "factor_version": "1.0"}
+        {"factor_id": "ohlcv.momentum.ret_3d", "factor_version": "1.0"},
+        {"factor_id": "ohlcv.volatility.std_ret_20d", "factor_version": "1.0"},
+        {"factor_id": "ohlcv.liquidity.volume_vs_ma_20d", "factor_version": "1.0"}
       ],
       "revoked": false
     }
