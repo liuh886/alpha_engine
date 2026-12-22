@@ -27,8 +27,8 @@
 | **Research integrity (CIO/shadow)** | No hard-coded verdict; qualified shadow only receipt-bound; veto provenance enforced; historical artifacts corrected append-only | **Merged in #1523; local artifacts corrected.** 11 brief/shadow governance tests; errata appended to 2026-12-16 local brief/ledgers (originals preserved; idempotent) | Run `scripts/append_cio_errata.py` if artifacts are restored elsewhere; no backfill of old records |
 | **Factor Results API v1** | Local formula→snapshot→API, daily batch, private deployment prep | **Local API PASS; merged in #1523/#1527.** Price/risk/volume samples now cover `ret_5d`/`ret_3d`, `std_ret_20d`, `volume_vs_ma_20d`; 4 synthetic snapshots + loopback HTTP smoke all fresh (e.g. `AAPL ret_5d=0.025` rank 2, `MSFT std_ret_20d=0.097934297244` rank 1, `AAPL volume_vs_ma_20d=0.463414634146` rank 2); governed 2026-11-19 slices 87 total/86 eligible/86 valid/1 not_applicable; factor cards added; deployment plan merged #1524 (`deploy/factor_api/DEPLOYMENT_PLAN.md`) | Remote deployment, workflow attachment and external-client test **NOT EXECUTED**; S3 adapter not tested against real bucket; third-party distribution NOT AUTHORIZED; owner decision on Primary/Alternate deployment plan pending |
 | **Research quality standard** | Pre-registration, trial registry, DSR/PBO/CPCV/FDR/block bootstrap, no auto promotion | **Module + tests complete; merged in #1523.** Study/Colab specs accept/require `research_protocol_v1`; trial registry records ready/blocked/screened/reused; factor validation report and US x1.3 close-vs-next-open paired reconciliation implemented | Apply protocol to the next real Colab campaign; current L1/L2 outputs remain exploratory; no factor has predictive evidence (`unvalidated_formula`) |
-| **Data/storage modernization** | Parquet/DuckDB/Polars + bitemporal PIT; remove binary data from Git | **Not started** (blueprint P2; deferred behind Factor API local slice) | Needs separate bounded brief; current Factor API intentionally uses fixed JSON snapshots first (no new storage engine) |
-| **Frontend decision-first & payload** | Today brief first/all strategies; lazy sections; route chunks; frozen surfaces demoted | **Not started** (blueprint P2/P3; owner froze non-core UI expansion) | Separate frontend brief; preserve read-only static Pages boundary |
+| **Data/storage modernization** | Parquet/DuckDB/Polars + bitemporal PIT; remove binary data from Git | **Bounded brief drafted; implementation NOT AUTHORIZED** (`docs/architecture/data_storage_pit_modernization_brief_2026-12-23.md`); measurement Phase 0 proposed first | Owner decision on Phase 0 measurement vs Phase 0–2 pilot, storage target and Git cleanup scope; current Factor API stays fixed JSON snapshots |
+| **Frontend decision-first & payload** | Today brief first/all strategies; lazy sections; route chunks; frozen surfaces demoted | **Bounded brief drafted; implementation NOT AUTHORIZED** (`docs/product/frontend_decision_first_brief_2026-12-23.md`); non-core UI expansion remains frozen by Owner | Owner decision whether to keep freeze or approve measurement/bounded Today optimization; preserve read-only static Pages boundary |
 | **Research code simplification** | Archive one-off modules; single evaluation core; ≤15 workflows; complexity budget | **Workflow convergence merged #1524.** 25 → **16** workflow files, budget 25 → 16, 96 stale active registrations disabled (123 → 18 active = 16 main + 2 Dependabot); PR-only contracts folded into `ci.yml`; record `docs/operations/workflow_convergence_2026-12-23.md`. Module archive not executed | Remaining archive backlog needs owner-approved manifest; do not delete sealed evidence memory |
 
 ## 2. Health metrics snapshot (local evidence vs remote)
@@ -56,9 +56,11 @@
    (private object store + private host systemd + TLS tunnel, separate read/write
    identities); no remote resources created. Owner must choose Primary/Alternate
    before any authorized remote deployment or S3 conditional-write test.
-4. **Next 90-day priority**: data/Parquet+PIT migration and frontend
-   decision-first work still require separate bounded briefs; module archive
-   needs an owner-approved manifest.
+4. **Next 90-day priority**: bounded briefs now drafted for data/Parquet+PIT
+   migration (`docs/architecture/data_storage_pit_modernization_brief_2026-12-23.md`)
+   and frontend decision-first payload work
+   (`docs/product/frontend_decision_first_brief_2026-12-23.md`), both awaiting
+   Owner authorization; module archive needs an owner-approved manifest.
 
 ## 4. Operating cadence
 
