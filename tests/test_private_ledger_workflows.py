@@ -15,7 +15,6 @@ def workflow(name):
     ("qqq-v4-3-signal-alert.yml", "Check sealed QQQ decision before data work"),
     ("byd-daily-signal-alert.yml", "Build exact formal V1.3 decision"),
     ("ranker-10d-current-target.yml", "Evaluate active markets independently"),
-    ("cn27-current-target.yml", "Evaluate CN_27 current target"),
 ])
 def test_every_producer_restores_before_due_and_persists_without_public_mirror(filename, consumer):
     steps = workflow(filename)["jobs"]["evaluate"]["steps"]
@@ -29,8 +28,6 @@ def test_every_producer_restores_before_due_and_persists_without_public_mirror(f
     uploads = [step for step in steps if str(step.get("uses", "")).startswith("actions/upload-artifact@")]
     assert len(uploads) == 1 and uploads[0]["with"]["path"] == "${{ runner.temp }}/private-ledgers.json"
     assert "continue-on-error" not in steps[restore]
-    if filename == "cn27-current-target.yml":
-        assert steps[restore]["if"] == "github.event_name != 'pull_request'"
 
 
 def test_formal_transaction_pins_one_private_revision_across_all_consumers():

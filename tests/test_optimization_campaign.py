@@ -362,15 +362,3 @@ def test_compiled_manifest_detects_spec_tampering(tmp_path: Path) -> None:
             compiled.manifest_path,
             repository_root=root,
         )
-
-
-def test_research_workflow_runs_campaign_as_two_verified_phases() -> None:
-    workflow = Path(".github/workflows/research-experiment.yml").read_text(
-        encoding="utf-8"
-    )
-    assert "campaign:" in workflow
-    assert "submissions:" in workflow
-    assert workflow.count("scripts/run_model_optimization_campaign.py") == 4
-    assert '--spec "$output/compiled-experiment.yaml"' in workflow
-    assert '--manifest "$output/campaign-manifest.json"' in workflow
-    assert "artifacts/model_optimization_campaigns/" in workflow

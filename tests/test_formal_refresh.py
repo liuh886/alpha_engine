@@ -388,21 +388,6 @@ def test_plan_fails_closed_when_contract_frozen_bundle_is_corrupted(
         )
 
 
-def test_cn27_current_target_workflow_is_manual_and_pr_scoped_only() -> None:
-    import yaml
-
-    workflow = yaml.safe_load(
-        Path(".github/workflows/cn27-current-target.yml").read_text(encoding="utf-8")
-    )
-    triggers = workflow.get("on", workflow.get(True))
-    assert isinstance(triggers, dict)
-    assert "workflow_dispatch" in triggers
-    assert "workflow_run" not in triggers
-    assert "push" not in triggers
-    assert "schedule" not in triggers
-    assert triggers.get("pull_request", {}).get("paths")
-
-
 def test_finalize_writes_v2_freshness_and_receipt(tmp_path: Path) -> None:
     us = _provider_manifest(tmp_path / "us.json", market="us", cutoff="2026-08-10")
     cn = _provider_manifest(tmp_path / "cn.json", market="cn", cutoff="2026-08-12")

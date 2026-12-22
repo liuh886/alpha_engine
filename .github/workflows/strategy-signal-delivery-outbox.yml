@@ -14,7 +14,6 @@ on:
     workflows:
       - "QQQ Rotation v4.3 Signal Alert"
       - "10D Ranker Current Target"
-      - "CN27 Current Target"
     types: [completed]
   # BYD Daily is already the third workflow_run hop. A fourth hop is not run.
   repository_dispatch:
