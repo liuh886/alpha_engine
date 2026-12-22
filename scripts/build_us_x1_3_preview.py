@@ -15,7 +15,6 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Mapping
 
-import pandas as pd
 
 from src.artifacts.model_run_exporter import (
     RunExportPlan,
@@ -26,7 +25,7 @@ from src.artifacts.model_run_exporter import (
 from src.artifacts.strategy_signal_ledger import read_latest_evaluation
 from src.artifacts.us_x1_3_preview import build_plan
 from src.data.market_provider import load_provider_manifest
-from src.research.us_qlib_execution_adapter import QlibUSExecutionRuntime
+from src.research.market_session_clock import exchange_sessions
 
 MODEL_ID = "us_x1_3"
 HOLDING_SESSIONS = 10
@@ -240,15 +239,11 @@ def _unsettled_forward_signal(
         raise USX13ForwardProjectionError(
             f"US x1.3 ledger signal exceeds provider cutoff: {signal_date} > {cutoff}"
         )
-    runtime = QlibUSExecutionRuntime(provider_uri=provider_dir)
-    runtime.initialize(root)
-    sessions = pd.DatetimeIndex(runtime.calendar(signal_date, cutoff)).normalize().unique()
-    signal_ts = pd.Timestamp(signal_date).normalize()
-    matches = [index for index, value in enumerate(sessions) if value == signal_ts]
-    if len(matches) != 1:
+    if signal_date not in exchange_sessions("us", signal_date, cutoff):
         raise USX13ForwardProjectionError(
-            f"US x1.3 ledger signal is absent from provider calendar: {signal_date}"
+            f"US x1.3 ledger signal is absent from the official XNYS calendar: {signal_date}"
         )
+    sessions = exchange_sessions("us", signal_date, cutoff)
     return signal if len(sessions) <= HOLDING_SESSIONS else None
 
 

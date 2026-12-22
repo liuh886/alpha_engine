@@ -24,6 +24,7 @@ from src.artifacts.model_run_exporter import RunExportPlan, SectionPlan
 from src.data.market_provider import load_provider_manifest
 from src.factors.model_contract import resolve_model_factor_inputs
 from src.research.daily_ranker import prepare_ranker_frame
+from src.research.market_session_clock import exchange_sessions
 from src.research.multi_market_readiness import normalize_market_symbols
 from src.research.qlib_execution_common import normalize_qlib_frame_index
 from src.research.rolling_windows import purge_training_tail
@@ -163,8 +164,44 @@ def _sectors(root: Path, symbols: list[str]) -> dict[str, str]:
     return {symbol: result[symbol] for symbol in symbols}
 
 
-def _windows(runtime: QlibUSExecutionRuntime) -> tuple[list[Any], dict[str, pd.DatetimeIndex]]:
-    development_calendar = runtime.calendar("2021-01-01", "2025-12-31")
+def _windows(
+    runtime: QlibUSExecutionRuntime,
+    cutoff: str,
+) -> tuple[list[Any], dict[str, pd.DatetimeIndex]]:
+    """Build frozen 2024-2026 sampling plans on the official XNYS calendar.
+
+    Provider calendars are built as the union of source CSV dates and may
+    contain non-exchange dates contributed by reference instruments (for
+    example VIX holiday rows).  Those rows must never shift the frozen
+    10-session rebalance grid away from the live current-target calendar.
+    """
+
+    provider_calendar = (
+        pd.DatetimeIndex(runtime.calendar("2021-01-01", cutoff))
+        .tz_localize(None)
+        .normalize()
+        .unique()
+        .sort_values()
+    )
+    if len(provider_calendar) == 0:
+        raise USX13PreviewError("US provider calendar is empty")
+    provider_last = provider_calendar.max().strftime("%Y-%m-%d")
+    if provider_last != cutoff:
+        raise USX13PreviewError(
+            f"US provider calendar end {provider_last} differs from provider cutoff {cutoff}"
+        )
+    official_raw = exchange_sessions("us", "2021-01-01", cutoff)
+    official = pd.DatetimeIndex(pd.to_datetime(official_raw)).tz_localize(None).normalize()
+    official = official[official >= provider_calendar.min()]
+    provider_days = {pd.Timestamp(value).strftime("%Y-%m-%d") for value in provider_calendar}
+    missing_official = sorted(set(official.strftime("%Y-%m-%d")) - provider_days)
+    if missing_official:
+        raise USX13PreviewError(
+            "US provider calendar is missing official XNYS sessions: "
+            f"{missing_official[:5]}"
+        )
+
+    development_calendar = official[official <= pd.Timestamp("2025-12-31")]
     development = build_window_sampling_plan(
         development_calendar,
         "2021-01-01",
@@ -180,10 +217,9 @@ def _windows(runtime: QlibUSExecutionRuntime) -> tuple[list[Any], dict[str, pd.D
     if tuple(value.label for value in development.selected_windows) != DEVELOPMENT_WINDOWS:
         raise USX13PreviewError("US x1.3 development-window contract changed")
 
-    current_calendar = runtime.calendar("2021-01-01", "2026-12-31")
-    current_end = current_calendar.max().strftime("%Y-%m-%d")
+    current_end = official.max().strftime("%Y-%m-%d")
     current = build_window_sampling_plan(
-        current_calendar,
+        official,
         "2021-01-01",
         current_end,
         first_test_year=2026,
@@ -196,7 +232,7 @@ def _windows(runtime: QlibUSExecutionRuntime) -> tuple[list[Any], dict[str, pd.D
     )
     windows = [*development.selected_windows, *current.selected_windows]
     dates = horizon_eligible_dates_by_window(development, development_calendar)
-    dates.update(horizon_eligible_dates_by_window(current, current_calendar))
+    dates.update(horizon_eligible_dates_by_window(current, official))
     return windows, dates
 
 
@@ -597,7 +633,7 @@ def build_plan(
         )
     except (FileNotFoundError, ValueError) as exc:
         raise USX13PreviewError(str(exc)) from exc
-    windows, dates = _windows(runtime)
+    windows, dates = _windows(runtime, cutoff)
     evidence = [
         _fit_window(
             runtime,
@@ -611,7 +647,7 @@ def build_plan(
         for window in windows
     ]
 
-    calendar = [pd.Timestamp(value).strftime("%Y-%m-%d") for value in runtime.calendar("2021-01-01", cutoff)]
+    calendar = exchange_sessions("us", "2021-01-01", cutoff)
     first_signal = min(row.test_start for row in evidence)
     panel = _price_panel(runtime, [*symbols, "QQQ"], first_signal, cutoff)
     report: list[dict[str, Any]] = []
