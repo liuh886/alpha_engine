@@ -1,0 +1,963 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Alpha Engine Factor Results API v1",
+  "version": "1.0.0",
+  "description": "Private read-only descriptive factor-result API. Every response is research_only=true and trade_ready=false; values are not alpha evidence. Auth uses Authorization: Bearer tokens (never URL). Default latest returns 503 stale instead of values; explicit allow_stale=true returns the last verified snapshot with freshness=stale. History reads existing snapshots only and filters revisions by publication known_at."
+ },
+ "servers": [
+  {
+   "url": "http://127.0.0.1:8765",
+   "description": "Local loopback reference server"
+  }
+ ],
+ "security": [
+  {
+   "bearerAuth": []
+  }
+ ],
+ "paths": {
+  "/v1/factors": {
+   "get": {
+    "summary": "List factor versions visible to the caller",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Visible factor versions",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "factors",
+          "api_version",
+          "research_only",
+          "trade_ready"
+         ],
+         "properties": {
+          "factors": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "factor_id",
+             "factor_version",
+             "market",
+             "pool_id",
+             "evidence_status",
+             "evidence_id",
+             "unit",
+             "update_deadline_minutes",
+             "min_coverage_ratio"
+            ],
+            "properties": {
+             "factor_id": {
+              "type": "string"
+             },
+             "factor_version": {
+              "type": "string"
+             },
+             "market": {
+              "enum": [
+               "us",
+               "cn"
+              ]
+             },
+             "pool_id": {
+              "type": "string"
+             },
+             "evidence_status": {
+              "type": "string"
+             },
+             "evidence_id": {
+              "type": "string"
+             },
+             "unit": {
+              "type": "string"
+             },
+             "update_deadline_minutes": {
+              "type": "integer"
+             },
+             "min_coverage_ratio": {
+              "type": "number"
+             }
+            }
+           }
+          },
+          "api_version": {
+           "const": "v1"
+          },
+          "research_only": {
+           "const": true
+          },
+          "trade_ready": {
+           "const": false
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Malformed or token-in-URL query",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or invalid bearer token",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Revoked token/audience",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Rate limit exceeded",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/factors/{factor_id}/latest": {
+   "get": {
+    "summary": "Latest verified snapshot (freshness evaluated at request time)",
+    "parameters": [
+     {
+      "name": "factor_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "version",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "example": "1.0"
+     },
+     {
+      "name": "pool",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "example": "us_selected_equities_v2"
+     },
+     {
+      "name": "symbol",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "example": "AAPL"
+     },
+     {
+      "name": "allow_stale",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "true",
+        "false"
+       ]
+      },
+      "description": "Explicitly allow returning the last verified snapshot when stale."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Verified snapshot (fresh, or stale only when allow_stale=true)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SnapshotResponse"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Malformed request/query, duplicate/unknown parameter, token in URL",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required or invalid token",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Forbidden factor/version, revoked token or audience",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Unknown factor/version/pool or symbol",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Invalid or missing parameter",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Rate limit exceeded (Retry-After header)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "stale (no values; includes as_of/expected_session/deadline_utc), unavailable, integrity_error, or auth_policy_invalid",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/factors/{factor_id}/snapshots/{snapshot_id}": {
+   "get": {
+    "summary": "Exact historical snapshot by id (no freshness gating)",
+    "parameters": [
+     {
+      "name": "factor_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "snapshot_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Historical verified snapshot",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SnapshotResponse"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Forbidden/revoked",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Snapshot not found",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Rate limit exceeded",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "integrity_error or auth_policy_invalid (never downgrades)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/factors/{factor_id}/history": {
+   "get": {
+    "summary": "Existing snapshots filtered by date range and known_at publication time",
+    "parameters": [
+     {
+      "name": "factor_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "version",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "pool",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "start",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      }
+     },
+     {
+      "name": "end",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "format": "date"
+      },
+      "description": "Inclusive; range may not exceed 366 days."
+     },
+     {
+      "name": "symbol",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "known_at",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "description": "Timezone-qualified UTC instant; only revisions published at or before this time are returned. Defaults to now."
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 200,
+       "default": 50
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Historical segment; empty_segment=true with items=[] when no snapshot exists for the range/known_at. Never triggers computation.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HistoryResponse"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Authentication required",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Forbidden/revoked",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Unknown factor/version/pool or symbol",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Invalid dates/range/known_at/pagination",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "Rate limit exceeded",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "integrity_error or auth_policy_invalid",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/health": {
+   "get": {
+    "summary": "Service liveness only; separate from factor freshness",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "Service is alive",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "status",
+          "service",
+          "api_version"
+         ],
+         "properties": {
+          "status": {
+           "const": "ok"
+          },
+          "service": {
+           "type": "string"
+          },
+          "api_version": {
+           "const": "v1"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/openapi.json": {
+   "get": {
+    "summary": "This OpenAPI document",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OpenAPI 3.1 document"
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "bearerAuth": {
+    "type": "http",
+    "scheme": "bearer"
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "required": [
+     "error"
+    ],
+    "properties": {
+     "error": {
+      "type": "object",
+      "required": [
+       "code",
+       "message"
+      ],
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "as_of": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "expected_session": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "deadline_utc": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "published_at": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "Row": {
+    "type": "object",
+    "required": [
+     "symbol",
+     "value",
+     "rank_desc",
+     "reason"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "symbol": {
+      "type": "string"
+     },
+     "value": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "rank_desc": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "reason": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "not_listed",
+       "suspended",
+       "insufficient_history",
+       "missing_data",
+       "not_applicable",
+       null
+      ]
+     }
+    }
+   },
+   "Coverage": {
+    "type": "object",
+    "required": [
+     "total",
+     "eligible",
+     "valid",
+     "excluded"
+    ],
+    "properties": {
+     "total": {
+      "type": "integer"
+     },
+     "eligible": {
+      "type": "integer"
+     },
+     "valid": {
+      "type": "integer"
+     },
+     "excluded": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "integer"
+      }
+     }
+    }
+   },
+   "SnapshotResponse": {
+    "type": "object",
+    "required": [
+     "factor_id",
+     "factor_version",
+     "pool",
+     "market",
+     "snapshot_id",
+     "revision",
+     "as_of",
+     "expected_session",
+     "available_at",
+     "published_at",
+     "deadline_utc",
+     "freshness",
+     "evidence_status",
+     "evidence_id",
+     "coverage",
+     "unit",
+     "rows",
+     "research_only",
+     "trade_ready"
+    ],
+    "properties": {
+     "factor_id": {
+      "type": "string"
+     },
+     "factor_version": {
+      "type": "string"
+     },
+     "pool": {
+      "type": "string"
+     },
+     "market": {
+      "enum": [
+       "us",
+       "cn"
+      ]
+     },
+     "snapshot_id": {
+      "type": "string"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "as_of": {
+      "type": "string",
+      "format": "date"
+     },
+     "expected_session": {
+      "type": "string",
+      "format": "date"
+     },
+     "available_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "published_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "deadline_utc": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "freshness": {
+      "enum": [
+       "fresh",
+       "stale",
+       "historical"
+      ]
+     },
+     "evidence_status": {
+      "type": "string",
+      "description": "Formula evidence status; unvalidated_formula means descriptive only, not alpha."
+     },
+     "evidence_id": {
+      "type": "string"
+     },
+     "coverage": {
+      "$ref": "#/components/schemas/Coverage"
+     },
+     "unit": {
+      "type": "string"
+     },
+     "rows": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Row"
+      }
+     },
+     "research_only": {
+      "const": true
+     },
+     "trade_ready": {
+      "const": false
+     }
+    }
+   },
+   "HistoryResponse": {
+    "type": "object",
+    "required": [
+     "factor_id",
+     "factor_version",
+     "pool",
+     "market",
+     "start",
+     "end",
+     "known_at",
+     "items",
+     "empty_segment",
+     "pagination",
+     "research_only",
+     "trade_ready"
+    ],
+    "properties": {
+     "factor_id": {
+      "type": "string"
+     },
+     "factor_version": {
+      "type": "string"
+     },
+     "pool": {
+      "type": "string"
+     },
+     "market": {
+      "enum": [
+       "us",
+       "cn"
+      ]
+     },
+     "symbol": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "start": {
+      "type": "string",
+      "format": "date"
+     },
+     "end": {
+      "type": "string",
+      "format": "date"
+     },
+     "known_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "snapshot_id",
+        "revision",
+        "as_of",
+        "published_at",
+        "known_at",
+        "freshness",
+        "coverage"
+       ],
+       "properties": {
+        "snapshot_id": {
+         "type": "string"
+        },
+        "revision": {
+         "type": "integer"
+        },
+        "as_of": {
+         "type": "string",
+         "format": "date"
+        },
+        "expected_session": {
+         "type": "string",
+         "format": "date"
+        },
+        "available_at": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "published_at": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "known_at": {
+         "type": "string",
+         "format": "date-time"
+        },
+        "freshness": {
+         "const": "historical"
+        },
+        "correction_reason": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "coverage": {
+         "$ref": "#/components/schemas/Coverage"
+        },
+        "symbol": {
+         "type": "string"
+        },
+        "value": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "rank_desc": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "reason": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "rows": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Row"
+         }
+        }
+       }
+      }
+     },
+     "empty_segment": {
+      "type": "boolean"
+     },
+     "pagination": {
+      "type": "object",
+      "required": [
+       "limit",
+       "offset",
+       "total",
+       "has_more"
+      ],
+      "properties": {
+       "limit": {
+        "type": "integer"
+       },
+       "offset": {
+        "type": "integer"
+       },
+       "total": {
+        "type": "integer"
+       },
+       "has_more": {
+        "type": "boolean"
+       }
+      }
+     },
+     "research_only": {
+      "const": true
+     },
+     "trade_ready": {
+      "const": false
+     }
+    }
+   }
+  }
+ }
+}

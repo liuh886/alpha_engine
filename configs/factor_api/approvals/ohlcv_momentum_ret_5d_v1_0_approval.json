@@ -1,0 +1,20 @@
+{
+ "approval_id": "approve-private-descriptive-ohlcv_momentum_ret_5d_v1_0-20261222",
+ "approved_at_utc": "2026-12-22T00:00:00Z",
+ "approved_by": "owner",
+ "audience": [
+  "owner_private"
+ ],
+ "data_classification": "descriptive_private_only",
+ "definition_hash": "1175cef28866deff3df24dc9e764d385893ecb17ad522f06bc1b0345c5fa09b1",
+ "factor_id": "ohlcv.momentum.ret_5d",
+ "factor_version": "1.0",
+ "market": "us",
+ "pool_id": "us_selected_equities_v2",
+ "pool_version": "a80030e3410f38ab29add7da4a93093221f5cbaaa2c5e76c0ed5e854837e435a",
+ "research_only": true,
+ "research_receipt_sha256": "e616bafbc56da9e789f898d8da47d758364b0aa21c393798786c2859ad7047b6",
+ "schema_version": "factor_publication_approval_v1",
+ "scope": "Local private descriptive sample; no third-party distribution; not alpha evidence.",
+ "trade_ready": false
+}
