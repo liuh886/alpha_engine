@@ -83,7 +83,7 @@ jobs:
       # primary here with Yahoo as the governed fallback and Twelve Data as the
       # last internal-only fallback.
       TIINGO_API_TOKEN: ${{ secrets.TIINGO_API_TOKEN }}
-      TWELVE_DATA_API_TOKEN: ${{ secrets.TWELVE_DATA_API_TOKEN }}
+      TWELVE_DATA_API_TOKEN: ${{ secrets.TWELVE_DATA_API_TOKEN || secrets.TEWLVEDATA_API_TOKEN }}
     steps:
       - uses: actions/checkout@v6
         with:

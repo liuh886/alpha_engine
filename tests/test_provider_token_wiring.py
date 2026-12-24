@@ -14,7 +14,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 TIINGO_SECRET_REF = "${{ secrets.TIINGO_API_TOKEN }}"
-TWELVE_DATA_SECRET_REF = "${{ secrets.TWELVE_DATA_API_TOKEN }}"
+TWELVE_DATA_SECRET_REF = "${{ secrets.TWELVE_DATA_API_TOKEN || secrets.TEWLVEDATA_API_TOKEN }}"
 
 
 def _job_env(relative: str, job: str) -> dict[str, object]:
