@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
 from collections.abc import Mapping
 from datetime import date
@@ -198,6 +199,49 @@ def _has_current_provisional_mtm(
     )
 
 
+_RANKER_BENCHMARK_FIELDS: dict[str, str] = {
+    "us_x1_3": "bench_qqq",
+    "cn_x1_2": "bench_hs300",
+}
+
+
+def _has_invalid_settled_nav(
+    performance: Mapping[str, Any], *, model_id: str
+) -> bool:
+    """Return True when the latest settled row carries an explicit null/non-finite NAV."""
+
+    report = performance.get("report")
+    if not isinstance(report, list):
+        return False
+    settled = [
+        row
+        for row in report
+        if isinstance(row, Mapping)
+        and row.get("provisional_mtm") is not True
+        and row.get("settlement_status") != "provisional_mtm"
+    ]
+    if not settled:
+        return False
+    latest = settled[-1]
+    fields = ["account"]
+    benchmark_field = _RANKER_BENCHMARK_FIELDS.get(model_id)
+    if benchmark_field:
+        fields.append(benchmark_field)
+    for field in fields:
+        if field not in latest:
+            continue
+        raw = latest[field]
+        if isinstance(raw, bool) or raw is None:
+            return True
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return True
+        if not math.isfinite(value):
+            return True
+    return False
+
+
 def _ranker_refresh_requirements(
     *,
     model_id: str,
@@ -205,6 +249,7 @@ def _ranker_refresh_requirements(
     formal_signal_date: str,
     ledger_signal_date: str,
     performance: Mapping[str, Any],
+    allow_invalid_nav_rebuild: bool = True,
 ) -> tuple[bool, bool]:
     target_date = _iso_date(target, label=f"{model_id} target cutoff")
     formal_date = _iso_date(formal_signal_date, label=f"{model_id} formal signal date")
@@ -226,6 +271,11 @@ def _ranker_refresh_requirements(
             f"settled performance exceeds target cutoff for {model_id}: "
             f"{settled_end} > {target_date}"
         )
+
+    if allow_invalid_nav_rebuild and _has_invalid_settled_nav(
+        performance, model_id=model_id
+    ):
+        return True, False
 
     settled_refresh_required = ledger_date > formal_date
     mtm_refresh_required = target_date > ledger_date and not _has_current_provisional_mtm(
@@ -394,12 +444,21 @@ def build_task_plan(
         # model task prove or block its own data coverage; never abort other models.
         target = max(planned_cutoffs[model_id], ledger_signal)
         planned_cutoffs[model_id] = target
+        cutoff_entry = (
+            strategy_cutoffs.get(strategy.strategy_id) or strategy_cutoffs.get(model_id)
+            if strategy_cutoffs
+            else None
+        )
+        strategy_blocked = (
+            isinstance(cutoff_entry, Mapping) and cutoff_entry.get("status") == "blocked"
+        )
         settled_required, mtm_required = _ranker_refresh_requirements(
             model_id=model_id,
             target=target,
             formal_signal_date=formal_signal,
             ledger_signal_date=ledger_signal,
             performance=performance,
+            allow_invalid_nav_rebuild=not strategy_blocked,
         )
         if settled_required:
             stale_ids.add(model_id)

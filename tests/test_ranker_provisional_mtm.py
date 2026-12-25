@@ -258,3 +258,102 @@ def test_mtm_contract_requires_matching_signal_identity() -> None:
         cutoff="2026-08-07",
         signal_date="2026-08-05",
     ) is False
+
+
+def test_ranker_mtm_fails_closed_with_diagnostic_on_null_settled_benchmark(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reproduces us_x1_3-through-2026_12_21 row 71 where bench_qqq is JSON null."""
+
+    package_path = tmp_path / "ranker.json"
+    package_path.write_text(
+        json.dumps(
+            {
+                "model_id": "us_x1_3",
+                "evidence_cutoff": "2026-12-21",
+                "benchmark": "QQQ",
+                "trace_frequency": "non_overlapping_10_session",
+                "portfolio_contract": {"execution_delay_sessions": 0},
+                "date_range": {"start": "2024-01-02", "end": "2026-12-21"},
+                "freshness": {
+                    "status": "current",
+                    "required_cutoff": "2026-12-21",
+                    "latest_completed_session": "2026-12-21",
+                },
+                "report": [
+                    {
+                        "date": "2026-12-07",
+                        "holding_end_date": "2026-12-21",
+                        "account": 4.205150747179426,
+                        "bench_qqq": None,
+                        "benchmark_return": 0.05251801013946533,
+                        "period_index": 71,
+                        "period_return": 0.06548441584904989,
+                        "trace_frequency": "non_overlapping_10_session",
+                        "window": "2026H2",
+                        "window_role": "prospective_partial",
+                    },
+                    {
+                        "date": "2026-12-21",
+                        "signal_date": "2026-12-21",
+                        "holding_end_date": "2026-12-21",
+                        "account": 4.201225939815392,
+                        "bench_qqq": None,
+                        "provisional_mtm": True,
+                        "settlement_status": "provisional_mtm",
+                    },
+                ],
+                "positions": [
+                    {"date": "2026-12-21", "instrument": "A", "weight": 1.0}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    provider = tmp_path / "provider"
+    sessions = ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]
+    (provider / "calendars").mkdir(parents=True)
+    (provider / "calendars" / "day.txt").write_text("\n".join(sessions) + "\n")
+    _write_close(provider, "A", [100, 101, 102, 103])
+    _write_close(provider, "QQQ", [500, 501, 502, 503])
+    monkeypatch.setattr(
+        mtm,
+        "read_latest_evaluation",
+        lambda *_args, **_kwargs: {
+            "signal": {
+                "signal_date": "2026-12-21",
+                "target_weights": {"A": 1.0},
+                "estimated_transaction_cost": 0.001,
+                "turnover_units": 0.5,
+            }
+        },
+    )
+    monkeypatch.setattr(
+        mtm,
+        "load_provider_manifest",
+        lambda *_args, **_kwargs: {"provider_identity_sha256": "a" * 64},
+    )
+
+    with pytest.raises(
+        mtm.RankerProvisionalMtmError,
+        match=r"us_x1_3.*2026-12-07.*bench_qqq.*None",
+    ):
+        mtm.attach_ranker_provisional_mtm(
+            package_path=package_path,
+            provider_dir=provider,
+            ledger_dir=tmp_path / "ledger",
+            cutoff="2026-12-24",
+        )
+
+
+def test_ranker_provisional_mtm_rejects_none_account() -> None:
+    with pytest.raises(
+        mtm.RankerProvisionalMtmError,
+        match=r"us_x1_3.*2026-12-07.*account.*None",
+    ):
+        mtm._require_finite_nav(
+            {"date": "2026-12-07", "account": None},
+            "account",
+            model_id="us_x1_3",
+        )

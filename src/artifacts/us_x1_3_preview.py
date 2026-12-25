@@ -236,6 +236,56 @@ def _windows(
     return windows, dates
 
 
+def _forward_returns_on_sessions(
+    runtime: QlibUSExecutionRuntime,
+    symbols: list[str],
+    *,
+    start: str,
+    end: str,
+    sessions: list[str],
+    horizon: int = 10,
+) -> pd.DataFrame:
+    """Compute forward close-to-close returns strictly on official XNYS sessions.
+
+    Evaluating Qlib's ``Ref($close, -10)`` directly on a provider calendar that
+    includes non-XNYS reference rows (for example CBOE VIX holiday rows) shifts
+    holding endpoints by one day or lands them on NaN equity bars.
+    """
+
+    official = pd.DatetimeIndex(pd.to_datetime(sessions)).tz_localize(None).normalize()
+    official_window = official[
+        (official >= pd.Timestamp(start).normalize())
+        & (official <= pd.Timestamp(end).normalize())
+    ]
+    close_frame = normalize_qlib_frame_index(
+        runtime.features(symbols, ["$close"], start, end)
+    )
+    close_frame.columns = ["close"]
+    if close_frame.empty:
+        return pd.DataFrame(
+            columns=["return"],
+            index=pd.MultiIndex.from_arrays(
+                [pd.DatetimeIndex([], name="datetime"), pd.Index([], name="instrument")]
+            ),
+        )
+    idx_dates = pd.DatetimeIndex(
+        close_frame.index.get_level_values("datetime")
+    ).tz_localize(None).normalize()
+    idx_instruments = close_frame.index.get_level_values("instrument")
+    normalized = pd.Series(
+        close_frame["close"].to_numpy(dtype=float),
+        index=pd.MultiIndex.from_arrays(
+            [idx_dates, idx_instruments], names=["datetime", "instrument"]
+        ),
+    )
+    wide = normalized.unstack("instrument").reindex(official_window)
+    wide = wide.where(wide > 0.0)
+    forward = wide.shift(-horizon) / wide - 1.0
+    stacked = forward.stack(future_stack=True).to_frame(name="return")
+    stacked.index = stacked.index.set_names(["datetime", "instrument"])
+    return stacked.sort_index()
+
+
 def _fit_window(
     runtime: QlibUSExecutionRuntime,
     *,
@@ -245,14 +295,20 @@ def _fit_window(
     calibration: XGBNativeCalibration,
     window: Any,
     evaluation_dates: pd.DatetimeIndex,
+    official_sessions: list[str],
+    cutoff: str,
 ) -> WindowEvidence:
     features = normalize_qlib_frame_index(
         runtime.features(symbols, expressions, window.train_start, window.test_end)
     ).replace([np.inf, -np.inf], np.nan)
     features.columns = [f"feature_{index}" for index in range(len(expressions))]
-    returns = normalize_qlib_frame_index(
-        runtime.features(symbols, [RETURN_EXPRESSION], window.train_start, window.test_end)
-    )
+    returns = _forward_returns_on_sessions(
+        runtime,
+        symbols,
+        start=window.train_start,
+        end=cutoff,
+        sessions=official_sessions,
+    ).reindex(features.index)
     returns.columns = ["return"]
     dates = features.index.get_level_values("datetime")
     train_mask = (dates >= pd.Timestamp(window.train_start)) & (
@@ -286,19 +342,33 @@ def _fit_window(
         }
         for date, group in evaluated_returns.groupby(level="datetime")
     }
-    benchmark_frame = normalize_qlib_frame_index(
-        runtime.features(
-            ["QQQ"],
-            [RETURN_EXPRESSION],
-            evaluation_dates.min().strftime("%Y-%m-%d"),
-            evaluation_dates.max().strftime("%Y-%m-%d"),
-        )
+    benchmark_frame = _forward_returns_on_sessions(
+        runtime,
+        ["QQQ"],
+        start=evaluation_dates.min().strftime("%Y-%m-%d"),
+        end=cutoff,
+        sessions=official_sessions,
     )
-    benchmark_frame.columns = ["return"]
-    benchmark = {
-        pd.Timestamp(date): float(group["return"].iloc[0])
-        for date, group in benchmark_frame.groupby(level="datetime")
-    }
+    benchmark: dict[pd.Timestamp, float] = {}
+    for date, group in benchmark_frame.groupby(level="datetime"):
+        ts = pd.Timestamp(date)
+        if ts not in evaluation_dates:
+            continue
+        value = float(group["return"].iloc[0])
+        if not math.isfinite(value):
+            raise USX13PreviewError(
+                f"US x1.3 QQQ benchmark return is non-finite on {ts.strftime('%Y-%m-%d')}"
+            )
+        benchmark[ts] = value
+    missing_benchmark = sorted(
+        pd.Timestamp(value).strftime("%Y-%m-%d")
+        for value in evaluation_dates
+        if pd.Timestamp(value) not in benchmark
+    )
+    if missing_benchmark:
+        raise USX13PreviewError(
+            f"US x1.3 QQQ benchmark return is missing for {missing_benchmark[:5]}"
+        )
     result, periods, contributions, selections, _ = sector_cap._evaluate(
         scores.reset_index(),
         return_lookup,
@@ -634,6 +704,7 @@ def build_plan(
     except (FileNotFoundError, ValueError) as exc:
         raise USX13PreviewError(str(exc)) from exc
     windows, dates = _windows(runtime, cutoff)
+    calendar = exchange_sessions("us", "2021-01-01", cutoff)
     evidence = [
         _fit_window(
             runtime,
@@ -643,11 +714,12 @@ def build_plan(
             calibration=calibration,
             window=window,
             evaluation_dates=dates[window.label],
+            official_sessions=calendar,
+            cutoff=cutoff,
         )
         for window in windows
     ]
 
-    calendar = exchange_sessions("us", "2021-01-01", cutoff)
     first_signal = min(row.test_start for row in evidence)
     panel = _price_panel(runtime, [*symbols, "QQQ"], first_signal, cutoff)
     report: list[dict[str, Any]] = []
@@ -681,8 +753,18 @@ def build_plan(
                 raise USX13PreviewError(f"US x1.3 target is incomplete: {signal_date}")
             net_return = float(period["net_return"])
             benchmark_return = float(period["benchmark_return"])
+            if not math.isfinite(net_return) or not math.isfinite(benchmark_return):
+                raise USX13PreviewError(
+                    "US x1.3 period return or benchmark return is non-finite: "
+                    f"{signal_date}->{holding_end}"
+                )
             account *= 1.0 + net_return
             benchmark_account *= 1.0 + benchmark_return
+            if not math.isfinite(account) or not math.isfinite(benchmark_account):
+                raise USX13PreviewError(
+                    "US x1.3 compounded NAV is non-finite: "
+                    f"{signal_date}->{holding_end}"
+                )
             peak = max(peak, account)
             period_returns.append(net_return)
             benchmark_returns.append(benchmark_return)

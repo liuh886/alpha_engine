@@ -10,6 +10,7 @@ from scripts.diagnose_us_x1_3_calendar_anchor import diagnose
 from src.artifacts.us_x1_3_preview import (
     MODEL_ID,
     USX13PreviewError,
+    _forward_returns_on_sessions,
     _project_current_signal,
     _windows,
 )
@@ -227,3 +228,49 @@ def test_calendar_diagnosis_reproduces_both_anchors_and_live_anchor(tmp_path: Pa
     assert live["weight_source"] == "formal_portfolio_latest_signal"
     assert live["next_due_within_cutoff"] is None  # 2026-12-21 is after the cutoff
     assert live["next_due_extrapolated"] == "2026-12-21"
+
+
+def test_forward_returns_ignore_vix_holiday_rows_in_provider_calendar():
+    """2024-01-15 (MLK) and 2025-02-17 (Presidents' Day) must not shift 10d returns."""
+
+    official = exchange_sessions("us", "2024-01-01", "2025-02-28")
+    holidays = ["2024-01-15", "2025-02-17"]
+    provider = sorted(set(official) | set(holidays))
+
+    closes: dict[tuple[pd.Timestamp, str], float] = {}
+    for index, day in enumerate(official):
+        closes[(pd.Timestamp(day), "QQQ")] = 100.0 + index
+    # Distinct jumps on the exact 10th XNYS endpoints vs shifted 9th/holiday bars
+    closes[(pd.Timestamp("2024-01-02"), "QQQ")] = 100.0
+    closes[(pd.Timestamp("2024-01-16"), "QQQ")] = 110.0  # 9th XNYS session
+    closes[(pd.Timestamp("2024-01-17"), "QQQ")] = 120.0  # 10th XNYS session
+    closes[(pd.Timestamp("2025-02-03"), "QQQ")] = 200.0
+    closes[(pd.Timestamp("2025-02-18"), "QQQ")] = 220.0  # 10th XNYS session
+    for holiday in holidays:
+        closes[(pd.Timestamp(holiday), "QQQ")] = float("nan")
+
+    class _CloseRuntime:
+        def features(self, symbols, expressions, start, end):
+            assert expressions == ["$close"]
+            rows = [
+                (pd.Timestamp(day), sym, closes[(pd.Timestamp(day), sym)])
+                for day in provider
+                if start <= day <= end
+                for sym in symbols
+            ]
+            idx = pd.MultiIndex.from_tuples(
+                [(d, s) for d, s, _ in rows], names=["datetime", "instrument"]
+            )
+            return pd.DataFrame({"$close": [v for _, _, v in rows]}, index=idx)
+
+    result = _forward_returns_on_sessions(
+        _CloseRuntime(),
+        ["QQQ"],
+        start="2024-01-01",
+        end="2025-02-28",
+        sessions=official,
+        horizon=10,
+    )
+    assert result.loc[(pd.Timestamp("2024-01-02"), "QQQ"), "return"] == pytest.approx(0.20)
+    assert result.loc[(pd.Timestamp("2025-02-03"), "QQQ"), "return"] == pytest.approx(0.10)
+    assert pd.Timestamp("2025-02-17") not in result.index.get_level_values("datetime")

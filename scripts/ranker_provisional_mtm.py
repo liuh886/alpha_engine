@@ -27,6 +27,27 @@ class RankerProvisionalMtmError(ValueError):
     """Raised when current ranker MTM cannot be proven from governed evidence."""
 
 
+def _require_finite_nav(
+    row: Mapping[str, Any], field: str, *, model_id: str
+) -> float:
+    raw = row.get(field)
+    if isinstance(raw, bool) or raw is None:
+        raise RankerProvisionalMtmError(
+            f"latest settled {model_id} row {row.get('date')} has invalid {field}: {raw!r}"
+        )
+    try:
+        value = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise RankerProvisionalMtmError(
+            f"latest settled {model_id} row {row.get('date')} has invalid {field}: {raw!r}"
+        ) from exc
+    if not np.isfinite(value):
+        raise RankerProvisionalMtmError(
+            f"latest settled {model_id} row {row.get('date')} has non-finite {field}: {raw!r}"
+        )
+    return value
+
+
 def _calendar(provider_dir: Path) -> pd.DatetimeIndex:
     path = provider_dir / "calendars" / "day.txt"
     if not path.is_file():
@@ -265,13 +286,15 @@ def attach_ranker_provisional_mtm(
     previous = report[-1]
     if not isinstance(previous, Mapping):
         raise RankerProvisionalMtmError("latest settled performance row is invalid")
-    account_before = float(previous.get("account"))
-    benchmark_before = float(previous.get(benchmark_field))
-    if not np.isfinite(account_before) or not np.isfinite(benchmark_before):
-        raise RankerProvisionalMtmError("latest settled NAV is invalid")
+    account_before = _require_finite_nav(previous, "account", model_id=model_id)
+    benchmark_before = _require_finite_nav(previous, benchmark_field, model_id=model_id)
     account = account_before * (1.0 + net_return)
     benchmark_nav = benchmark_before * (1.0 + benchmark_return)
-    peak = max(float(row.get("account")) for row in report if isinstance(row, Mapping))
+    peak = max(
+        _require_finite_nav(row, "account", model_id=model_id)
+        for row in report
+        if isinstance(row, Mapping)
+    )
     drawdown = account / max(peak, account) - 1.0
 
     mtm_row: dict[str, Any] = {
