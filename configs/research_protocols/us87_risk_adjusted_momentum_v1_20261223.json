@@ -1,0 +1,70 @@
+{
+  "schema_version": "research_protocol_v1",
+  "protocol_id": "us87_risk_adjusted_momentum_v1_20261223",
+  "preregistered_at_utc": "2026-12-23T12:55:00Z",
+  "research_only": true,
+  "trade_ready": false,
+  "hypothesis": "Within US87 curated equities, 10-to-20-session volatility-scaled momentum (ret20_per_vol20 and ret10_per_vol10) delivers higher net out-of-sample risk-adjusted cross-sectional spread over a 20-session holding horizon than raw 20-day momentum or equal-weight US87, by penalizing high-noise momentum spikes.",
+  "direction": "positive",
+  "candidate_factors": [
+    "ohlcv.risk_adjusted.ret20_per_vol20",
+    "ohlcv.risk_adjusted.ret10_per_vol10",
+    "ohlcv.momentum.ret_20d",
+    "ohlcv.volatility.std_ret_20d"
+  ],
+  "label": {
+    "definition": "next_20_session_open_to_open_return",
+    "horizon_sessions": 20,
+    "entry_price": "next_session_open",
+    "exit_price": "t_plus_21_session_open",
+    "purge_overlap_sessions": 20
+  },
+  "tradable_time": "next_open",
+  "costs": {
+    "base_cost_bps": 10.0,
+    "stress_multipliers": [
+      1.0,
+      2.0,
+      3.0
+    ]
+  },
+  "sample": {
+    "market": "us",
+    "pool_id": "us_selected_equities_v2",
+    "start": "2024-01-02",
+    "end": "2026-11-19",
+    "as_of_cutoff": "2026-11-19",
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "classification_note": "Historical window 2024-01-02..2026-11-19 is previously inspected US87 development/calibration data (retrospective, data_seen_before=true); only the reserved future window 2026-11-20..2027-02-26 is held out and unconsumed.",
+    "holdout": {
+      "start": "2026-11-20",
+      "end": "2027-02-26"
+    },
+    "survivorship_disclosure": "Static curated US87 pool; pit_certified=false. Historical survivorship bias must be disclosed in every validation card."
+  },
+  "baselines": [
+    "equal_weight_pool",
+    "ohlcv.momentum.ret_20d",
+    "QQQ"
+  ],
+  "trial_family": "stage2_us87_risk_adjusted_momentum_v1",
+  "holding_period_sessions": 20,
+  "primary_metric": "oos_rank_icir_and_net_top_bottom_spread_20d",
+  "elimination_rule": "Reject candidate if (1) date-blocked 95% bootstrap CI of OOS Rank IC includes 0, OR (2) net top-minus-equal-weight excess return <= 0 at 2.0x cost stress (20 bps), OR (3) BH-FDR adjusted p-value >= 0.10 across the 12-trial family, OR (4) deflated Sharpe ratio < 0.95. No auto-promotion; any survivor enters L3 prospective shadow only after Owner sign-off.",
+  "maximum_trials": 12,
+  "screened_variants": [
+    "ret20_per_vol20_q5_ew",
+    "ret10_per_vol10_q5_ew",
+    "ret20_raw_q5_ew",
+    "low_vol_std_ret_20d_q5_ew"
+  ],
+  "required_diagnostics": [
+    "rolling_rank_ic_and_icir",
+    "quantile_spread_gross_and_net",
+    "turnover_and_capacity_stress",
+    "sector_size_momentum_exposure",
+    "date_block_bootstrap_ci",
+    "bh_fdr_and_effective_trials"
+  ]
+}

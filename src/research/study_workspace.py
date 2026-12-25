@@ -560,6 +560,19 @@ def save_receipt_exclusive(path: Path, payload: dict[str, Any]) -> None:
             os.fsync(handle.fileno())
         try:
             os.link(temp_name, path)
+        except PermissionError:
+            try:
+                excl_fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            except FileExistsError:
+                if not _same_evidence(path.read_bytes(), payload):
+                    raise ResearchStudyError(
+                        f"receipt already exists with different bytes: {path}"
+                    )
+            else:
+                with os.fdopen(excl_fd, "wb") as excl_handle:
+                    excl_handle.write(content)
+                    excl_handle.flush()
+                    os.fsync(excl_handle.fileno())
         except FileExistsError:
             if not _same_evidence(path.read_bytes(), payload):
                 raise ResearchStudyError(f"receipt already exists with different bytes: {path}")

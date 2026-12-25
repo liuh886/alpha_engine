@@ -366,3 +366,16 @@ def test_paired_execution_reconciliation_uses_same_weights_cost_and_skips_missin
     assert any("cannot retroactively certify historical PIT" in caveat for caveat in report["caveats"])
     empty = paired_execution_reconciliation(periods=[], cost_bps=20.0)
     assert empty["status"] == "blocked_no_usable_periods"
+
+
+def test_committed_research_protocols_pass_schema_and_safety_boundaries():
+    protocol_dir = ROOT / "configs/research_protocols"
+    protocol_files = sorted(protocol_dir.glob("*.json"))
+    assert protocol_files, "expected at least one committed research protocol JSON"
+    for path in protocol_files:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        assert raw.get("research_only") is True, path.name
+        assert raw.get("trade_ready") is False, path.name
+        normalized = validate_research_protocol(raw)
+        assert normalized["schema_version"] == PROTOCOL_SCHEMA
+        assert len(protocol_sha256(normalized)) == 64
