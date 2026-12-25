@@ -1,0 +1,9 @@
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+node_modules/
+dist/
+packed-snapshots/
+*.upload-plan.json

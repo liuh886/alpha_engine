@@ -1,0 +1,16 @@
+{
+  "name": "alpha-engine-factor-api-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Private read-only Cloudflare Worker + R2 adapter for Alpha Engine Factor Results API v1 (research_only=true, trade_ready=false).",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test tests/worker.test.ts",
+    "types": "wrangler types",
+    "dry-run": "wrangler deploy --dry-run",
+    "pack-snapshot": "node scripts/validate-and-pack-snapshot.mjs"
+  }
+}
