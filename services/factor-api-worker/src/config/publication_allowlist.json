@@ -1,0 +1,109 @@
+{
+ "api_version": "v1",
+ "entries": [
+  {
+   "approval_record_path": "configs/factor_api/approvals/ohlcv_momentum_ret_5d_v1_0_approval.json",
+   "approval_record_sha256": "0c633d9539a8b525bcf7509dbe5b5e759e98a51b848de3b82736119538afdb0f",
+   "audience": [
+    "owner_private"
+   ],
+   "data_available_delay_minutes": 90,
+   "definition_hash": "1175cef28866deff3df24dc9e764d385893ecb17ad522f06bc1b0345c5fa09b1",
+   "evidence_id": "descriptive-ohlcv_momentum_ret_5d_v1_0-20261222",
+   "evidence_status": "unvalidated_formula",
+   "factor_id": "ohlcv.momentum.ret_5d",
+   "factor_version": "1.0",
+   "library_sha256": "e7c2e91b33db477d7b435bd2add642a303f9846d0850c6663f3c975147f1c135",
+   "library_source": "configs/factor_libraries/ohlcv.yaml",
+   "market": "us",
+   "min_coverage_ratio": 0.95,
+   "pool_id": "us_selected_equities_v2",
+   "pool_spec": "configs/research_universes/us_selected_equities_v2.yaml",
+   "pool_version": "a80030e3410f38ab29add7da4a93093221f5cbaaa2c5e76c0ed5e854837e435a",
+   "publication_window_minutes": 60,
+   "research_receipt_path": "configs/factor_api/evidence/ohlcv_momentum_ret_5d_v1_0_receipt.json",
+   "research_receipt_sha256": "b9bc32f74788155de8cdb5842e2f9c53043b5c4c5ea6afaa5ee3f1eec8e51a35",
+   "unit": "decimal_return",
+   "update_deadline_minutes": 150
+  },
+  {
+   "approval_record_path": "configs/factor_api/approvals/ohlcv_momentum_ret_3d_v1_0_approval.json",
+   "approval_record_sha256": "7b5e64daa9854ff8e47059df36debfa4d987390e54df28abe51976b411eb5649",
+   "audience": [
+    "owner_private"
+   ],
+   "data_available_delay_minutes": 90,
+   "definition_hash": "66e3d63484c4079407d41968cd58813ef46dca293df20c5e14bdbc3a6e0e97da",
+   "evidence_id": "descriptive-ohlcv_momentum_ret_3d_v1_0-20261222",
+   "evidence_status": "unvalidated_formula",
+   "factor_id": "ohlcv.momentum.ret_3d",
+   "factor_version": "1.0",
+   "library_sha256": "e7c2e91b33db477d7b435bd2add642a303f9846d0850c6663f3c975147f1c135",
+   "library_source": "configs/factor_libraries/ohlcv.yaml",
+   "market": "us",
+   "min_coverage_ratio": 0.95,
+   "pool_id": "us_selected_equities_v2",
+   "pool_spec": "configs/research_universes/us_selected_equities_v2.yaml",
+   "pool_version": "a80030e3410f38ab29add7da4a93093221f5cbaaa2c5e76c0ed5e854837e435a",
+   "publication_window_minutes": 60,
+   "research_receipt_path": "configs/factor_api/evidence/ohlcv_momentum_ret_3d_v1_0_receipt.json",
+   "research_receipt_sha256": "aa49143ebdf8d486108778e001bc8bd75317fc0dc32fba4ab64ee3fa1df071dd",
+   "unit": "decimal_return",
+   "update_deadline_minutes": 150
+  },
+  {
+   "approval_record_path": "configs/factor_api/approvals/ohlcv_volatility_std_ret_20d_v1_0_approval.json",
+   "approval_record_sha256": "9ca94bcc8f6f514c52dbb43bfd81d93cf526b467102dddf61db5b7a1cbf9b3be",
+   "audience": [
+    "owner_private"
+   ],
+   "data_available_delay_minutes": 90,
+   "definition_hash": "62ce273ab190b76bed0fee82d3ebedb6f0639b609984dbe2192911a92cf999d9",
+   "evidence_id": "descriptive-ohlcv_volatility_std_ret_20d_v1_0-20261223",
+   "evidence_status": "unvalidated_formula",
+   "factor_id": "ohlcv.volatility.std_ret_20d",
+   "factor_version": "1.0",
+   "library_sha256": "e7c2e91b33db477d7b435bd2add642a303f9846d0850c6663f3c975147f1c135",
+   "library_source": "configs/factor_libraries/ohlcv.yaml",
+   "market": "us",
+   "min_coverage_ratio": 0.95,
+   "pool_id": "us_selected_equities_v2",
+   "pool_spec": "configs/research_universes/us_selected_equities_v2.yaml",
+   "pool_version": "a80030e3410f38ab29add7da4a93093221f5cbaaa2c5e76c0ed5e854837e435a",
+   "publication_window_minutes": 60,
+   "research_receipt_path": "configs/factor_api/evidence/ohlcv_volatility_std_ret_20d_v1_0_receipt.json",
+   "research_receipt_sha256": "2cd950c219163beaff7bc88ab219fa3c6ac9d4bdc98640a092d5f951b590b654",
+   "unit": "decimal_return_std",
+   "update_deadline_minutes": 150
+  },
+  {
+   "approval_record_path": "configs/factor_api/approvals/ohlcv_liquidity_volume_vs_ma_20d_v1_0_approval.json",
+   "approval_record_sha256": "350f3b94fbd9814bd31d0f466c66c6bdccdc35b2aadde3d1015b1d4bb19bc4f3",
+   "audience": [
+    "owner_private"
+   ],
+   "data_available_delay_minutes": 90,
+   "definition_hash": "db0144914d27d3afe39c90fb8cceb6d4604c4cde56d5b35b7a1c3edbda7fe8e8",
+   "evidence_id": "descriptive-ohlcv_liquidity_volume_vs_ma_20d_v1_0-20261223",
+   "evidence_status": "unvalidated_formula",
+   "factor_id": "ohlcv.liquidity.volume_vs_ma_20d",
+   "factor_version": "1.0",
+   "library_sha256": "e7c2e91b33db477d7b435bd2add642a303f9846d0850c6663f3c975147f1c135",
+   "library_source": "configs/factor_libraries/ohlcv.yaml",
+   "market": "us",
+   "min_coverage_ratio": 0.95,
+   "pool_id": "us_selected_equities_v2",
+   "pool_spec": "configs/research_universes/us_selected_equities_v2.yaml",
+   "pool_version": "a80030e3410f38ab29add7da4a93093221f5cbaaa2c5e76c0ed5e854837e435a",
+   "publication_window_minutes": 60,
+   "research_receipt_path": "configs/factor_api/evidence/ohlcv_liquidity_volume_vs_ma_20d_v1_0_receipt.json",
+   "research_receipt_sha256": "42e4163ef01074ad2438c3f7759443653ebe6c0f7a5326661d9d63952a8fed5c",
+   "unit": "decimal_ratio_delta",
+   "update_deadline_minutes": 150
+  }
+ ],
+ "generated_at_utc": "2026-12-23T00:00:00Z",
+ "research_only": true,
+ "schema_version": "factor_publication_allowlist_v1",
+ "trade_ready": false
+}

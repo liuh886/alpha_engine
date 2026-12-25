@@ -1,0 +1,54 @@
+{
+  // Standalone pure Worker config (Wrangler 4.177.0).
+  // Why wrangler.jsonc instead of cloudflare.config.ts (cf 1.4.0):
+  //   cf 1.4.0 requires a local Vite+ dev-server toolchain for `cf deploy --dry-run`
+  //   ("No Cloudflare dev server is installed ... Checked package.json."), and does
+  //   not yet support single-secret `secret put`. Wrangler 4.177.0 validates and
+  //   dry-runs this zero-dependency Worker cleanly out of the box.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "alpha-engine-factor-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-26",
+  "compatibility_flags": ["nodejs_compat"],
+  // Private read-only API: disable public workers.dev and preview URLs by default.
+  // Enable only behind Cloudflare Access or a private custom domain route.
+  "workers_dev": false,
+  "preview_urls": false,
+  // Uncomment after creating the bucket and attaching the custom domain in Cloudflare Dashboard:
+  // "routes": [
+  //   { "pattern": "api-alpha.zhihaol.eu.org", "custom_domain": true }
+  // ],
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1,
+      "persist": true
+    }
+  },
+  // Private R2 bucket (do NOT enable public r2.dev access or custom public bucket domain).
+  // Provisioned 2026-12-26: Standard storage class, public r2.dev disabled.
+  "r2_buckets": [
+    {
+      "binding": "FACTOR_BUCKET",
+      "bucket_name": "alpha-engine-factor-snapshots"
+    }
+  ],
+  // Non-secret runtime configuration only.
+  "vars": {
+    "FACTOR_STORE_PREFIX": "factor_results/v1"
+  },
+  // Required Worker secret — initial deploy uses `wrangler deploy --secrets-file <tmp.json>`
+  // (delete <tmp.json> immediately); rotate later via `wrangler secret put FACTOR_API_TOKEN`.
+  // Never store secret values in this file, vars, source code, or git.
+  "secrets": {
+    "required": ["FACTOR_API_TOKEN"]
+  }
+}
