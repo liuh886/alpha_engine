@@ -296,6 +296,42 @@ def test_ranker_ledger_advance_is_the_settled_rebuild_trigger() -> None:
     assert mtm is False
 
 
+def test_ranker_null_settled_benchmark_triggers_settled_rebuild() -> None:
+    """Real us_x1_3-through-2026_12_21 row 71 has bench_qqq=None; rebuild instead of MTM."""
+
+    performance = {
+        "report": [
+            {
+                "date": "2026-12-07",
+                "holding_end_date": "2026-12-21",
+                "account": 4.205150747179426,
+                "bench_qqq": None,
+                "benchmark_return": 0.05251801013946533,
+            }
+        ]
+    }
+    settled, mtm = _ranker_refresh_requirements(
+        model_id="us_x1_3",
+        target="2026-12-24",
+        formal_signal_date="2026-12-21",
+        ledger_signal_date="2026-12-21",
+        performance=performance,
+    )
+    assert settled is True
+    assert mtm is False
+
+    settled_blocked, mtm_blocked = _ranker_refresh_requirements(
+        model_id="us_x1_3",
+        target="2026-12-24",
+        formal_signal_date="2026-12-21",
+        ledger_signal_date="2026-12-21",
+        performance=performance,
+        allow_invalid_nav_rebuild=False,
+    )
+    assert settled_blocked is False
+    assert mtm_blocked is True
+
+
 def test_future_cutoff_still_marks_non_rankers_stale(private_planner_ledgers) -> None:
     cutoffs = {
         market: (date.fromisoformat(cutoff) + timedelta(days=1)).isoformat()
