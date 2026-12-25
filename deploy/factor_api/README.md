@@ -37,7 +37,7 @@ factor_results/v1/
   manifests/sha256/<manifest>.json   immutable manifest (definition/pool/source/code/env/params/time/payload hash)
   snapshots/<factor>/<version>/<pool>/<snapshot_id>.json   immutable receipt + revision
   snapshot_index/<snapshot_id>.json  immutable global lookup receipt
-  latest/<factor>/<version>/<pool>.json   atomic pointer (generation-guarded)
+  latest/<factor>/<version>/<pool>        atomic pointer (generation-guarded; no .json suffix)
   failures/<factor>/<failure_id>.json     failure receipt (pointer untouched)
   audit/rollbacks/<factor>/<...>.json     rollback audit
   locks/latest/<factor>/<version>/<pool>  publisher lock

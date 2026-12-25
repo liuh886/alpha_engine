@@ -34,8 +34,9 @@
     "start": "2024-01-02",
     "end": "2026-11-19",
     "as_of_cutoff": "2026-11-19",
-    "classification": "untouched_holdout",
-    "data_seen_before": false,
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "classification_note": "Historical window 2024-01-02..2026-11-19 is previously inspected US87 development/calibration data (retrospective, data_seen_before=true); only the reserved future window 2026-11-20..2027-02-26 is held out and unconsumed.",
     "holdout": {
       "start": "2026-11-20",
       "end": "2027-02-26"
