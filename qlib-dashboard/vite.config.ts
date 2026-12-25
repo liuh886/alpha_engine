@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
-import { execSync } from 'child_process'
+import { execFileSync, execSync } from 'child_process'
 import { readFileSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { racetrackLocalProjection } from './scripts/racetrack-local.mjs'
@@ -10,6 +10,9 @@ import { localResearchBridge } from './scripts/local-research-bridge.mjs'
 // One HTML entry and one application chunk are the entire supported contract.
 // Inline only generated assets; public evidence and service-worker files keep
 // their existing URLs. No glob parser or general-purpose packaging layer.
+// Vite 8.4+ appends a 32-hex hash (and optional specifier arg) to preload markers.
+const PRELOAD_MARKER_RE = /(["'`])__VITE_PRELOAD__(?:[\da-f]{32})?(?:\((["'`])(?:\\.|(?!\2).)*\2\))?\1|__VITE_PRELOAD__(?:[\da-f]{32})?(?:\((["'`])(?:\\.|(?!\3).)*\3\))?/g
+
 function inlineApplication(): Plugin {
   return {
     name: 'inline-application',
@@ -25,8 +28,15 @@ function inlineApplication(): Plugin {
           const script = new RegExp(`<script([^>]*?) src="\\./${escaped}"([^>]*)></script>`)
           // Vite replaces preload markers after generateBundle. These chunks
           // are removed here, so resolve their now-unneeded preloads first.
-          const code = asset.code.replace(/"?__VITE_PRELOAD__"?/g, 'void 0')
+          const code = asset.code.replace(PRELOAD_MARKER_RE, 'void 0')
             .replace(/<(\/script>|!--)/g, '\\x3C$1')
+          if (code.includes('__VITE_PRELOAD__')) {
+            throw new Error(`Unresolved __VITE_PRELOAD__ marker left in inline chunk: ${filename}`)
+          }
+          execFileSync(process.execPath, ['--input-type=module', '--check'], {
+            input: code,
+            stdio: ['pipe', 'ignore', 'pipe'],
+          })
           html = html.replace(script, (_match, before, after) => `<script${before}${after}>${code}</script>`)
         } else if (filename.endsWith('.css')) {
           const link = new RegExp(`<link[^>]* href="\\./${escaped}"[^>]*>`)
