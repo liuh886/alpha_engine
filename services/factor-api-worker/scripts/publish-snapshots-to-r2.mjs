@@ -1,0 +1,613 @@
+#!/usr/bin/env node
+/**
+ * Atomic, idempotent R2 uploader for validated Factor API v1 snapshots.
+ *
+ * - Pure Node.js stdlib (zero npm dependencies, zero hardcoded secrets/tokens).
+ * - Reuses validateAndBuildUploadPlan() from ./validate-and-pack-snapshot.mjs
+ *   (raw-byte SHA-256, strict finite JSON, allowlist identity, coverage gate).
+ * - Uploads strictly in atomic order:
+ *     payload -> manifest -> receipt -> snapshot_index -> latest_pointer LAST.
+ * - Idempotent across fresh CI runners: skips already-uploaded immutable
+ *   objects/manifests/receipts/snapshot_index when bytes match, fails closed on
+ *   any immutable byte mismatch, and never downgrades latest_pointer.
+ * - Gracefully skips (exit 0) when --skip-if-missing-secrets is set and
+ *   CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is absent.
+ * - Never prints secret values and only uploads allowlisted factor keys under
+ *   <prefix>/{objects/sha256,manifests/sha256,snapshots,snapshot_index,latest}/.
+ */
+
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { validateAndBuildUploadPlan } from "./validate-and-pack-snapshot.mjs";
+
+export const WRANGLER_PIN = "wrangler@4.177.0";
+export const DEFAULT_BUCKET = "alpha-engine-factor-snapshots";
+export const DEFAULT_PREFIX = "factor_results/v1";
+export const DEFAULT_STORAGE_CLASS = "Standard";
+const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
+
+const BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+const EXPECTED_IMMUTABLE_ORDER = ["payload", "manifest", "receipt", "snapshot_index"];
+const ALLOWED_KEY_SEGMENTS = new Set([
+  "objects",
+  "manifests",
+  "snapshots",
+  "snapshot_index",
+  "latest",
+]);
+const MISSING_OBJECT_RE =
+  /specified key does not exist|NoSuchKey|code[:\s"]*10007|\b404\b|object not found/i;
+
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function sha256Hex(buffer) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+function assertValidBucket(bucket) {
+  if (typeof bucket !== "string" || !BUCKET_RE.test(bucket)) {
+    throw new Error(`Invalid R2 bucket name: ${String(bucket)}`);
+  }
+  return bucket;
+}
+
+function assertAllowedObjectKey(objectKey, prefix) {
+  const normalizedPrefix = `${prefix.replace(/^\/+|\/+$/g, "")}/`;
+  if (
+    typeof objectKey !== "string" ||
+    !objectKey.startsWith(normalizedPrefix) ||
+    objectKey.includes("..") ||
+    objectKey.includes("\\") ||
+    objectKey.includes("\0")
+  ) {
+    throw new Error(`Refusing disallowed R2 object key: ${String(objectKey)}`);
+  }
+  const rest = objectKey.slice(normalizedPrefix.length);
+  const parts = rest.split("/");
+  if (!ALLOWED_KEY_SEGMENTS.has(parts[0])) {
+    throw new Error(`Refusing R2 key outside Factor API store layout: ${objectKey}`);
+  }
+  if (parts[0] === "latest" && objectKey.endsWith(".json")) {
+    throw new Error(`Latest pointer key must not end with .json: ${objectKey}`);
+  }
+  if (parts[0] === "objects" && parts[1] !== "sha256") {
+    throw new Error(`Invalid objects key layout: ${objectKey}`);
+  }
+  if (parts[0] === "manifests" && parts[1] !== "sha256") {
+    throw new Error(`Invalid manifests key layout: ${objectKey}`);
+  }
+  return objectKey;
+}
+
+function assertAtomicUploadPlan(plan, prefix) {
+  if (!isPlainObject(plan) || !Array.isArray(plan.uploads) || plan.uploads.length < 4) {
+    throw new Error("Invalid upload plan: expected at least 4 ordered steps");
+  }
+  if (plan.research_only !== true || plan.trade_ready !== false) {
+    throw new Error("Upload plan violates research_only=true / trade_ready=false boundary");
+  }
+  for (let i = 0; i < EXPECTED_IMMUTABLE_ORDER.length; i += 1) {
+    const step = plan.uploads[i];
+    if (
+      !isPlainObject(step) ||
+      step.step !== i + 1 ||
+      step.kind !== EXPECTED_IMMUTABLE_ORDER[i] ||
+      step.immutable !== true
+    ) {
+      throw new Error(
+        `Atomic upload order violation at index ${i}: expected immutable ${EXPECTED_IMMUTABLE_ORDER[i]}`,
+      );
+    }
+    assertAllowedObjectKey(step.object_key, prefix);
+  }
+  if (plan.uploads.length === 5) {
+    const last = plan.uploads[4];
+    if (!isPlainObject(last) || last.step !== 5 || last.kind !== "latest_pointer" || last.immutable !== false) {
+      throw new Error("Atomic upload order violation: step 5 must be mutable latest_pointer");
+    }
+    assertAllowedObjectKey(last.object_key, prefix);
+  } else if (plan.uploads.length !== 4) {
+    throw new Error(`Unexpected upload plan step count: ${plan.uploads.length}`);
+  }
+}
+
+export function isMissingR2ObjectError(outputText) {
+  return MISSING_OBJECT_RE.test(String(outputText ?? ""));
+}
+
+function parseStrictJson(bytes, label) {
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const parsed = JSON.parse(text);
+  if (!isPlainObject(parsed)) {
+    throw new Error(`${label} must be a JSON object`);
+  }
+  return parsed;
+}
+
+function compareSessionRevision(a, b) {
+  const asOfA = String(a.as_of ?? "");
+  const asOfB = String(b.as_of ?? "");
+  if (asOfA !== asOfB) {
+    return asOfA < asOfB ? -1 : 1;
+  }
+  const revA = Number(a.revision ?? 0);
+  const revB = Number(b.revision ?? 0);
+  if (revA !== revB) {
+    return revA < revB ? -1 : 1;
+  }
+  return 0;
+}
+
+function buildWranglerPutArgs(bucket, objectKey, localFile, contentType, storageClass) {
+  return [
+    "--yes",
+    WRANGLER_PIN,
+    "r2",
+    "object",
+    "put",
+    `${bucket}/${objectKey}`,
+    "--file",
+    localFile,
+    "--content-type",
+    contentType,
+    "--storage-class",
+    storageClass,
+    "--remote",
+  ];
+}
+
+function resolveNpxInvocation() {
+  if (process.platform === "win32") {
+    const bundled = join(dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js");
+    if (existsSync(bundled)) {
+      return { cmd: process.execPath, prefixArgs: [bundled] };
+    }
+    return { cmd: "npx.cmd", prefixArgs: [] };
+  }
+  return { cmd: "npx", prefixArgs: [] };
+}
+
+export function createWranglerR2Client({ env = process.env, cwd = process.cwd() } = {}) {
+  const { cmd, prefixArgs } = resolveNpxInvocation();
+
+  return {
+    getObject(bucket, objectKey) {
+      const tempDir = mkdtempSync(join(tmpdir(), "factor-r2-get-"));
+      const tempFile = join(tempDir, "object.json");
+      try {
+        execFileSync(
+          cmd,
+          [
+            ...prefixArgs,
+            "--yes",
+            WRANGLER_PIN,
+            "r2",
+            "object",
+            "get",
+            `${bucket}/${objectKey}`,
+            "--file",
+            tempFile,
+            "--remote",
+          ],
+          {
+            cwd,
+            env,
+            stdio: ["ignore", "pipe", "pipe"],
+            encoding: "utf-8",
+          },
+        );
+        return readFileSync(tempFile);
+      } catch (err) {
+        const stderr = err && typeof err === "object" ? String(err.stderr ?? "") : "";
+        const stdout = err && typeof err === "object" ? String(err.stdout ?? "") : "";
+        const msg = `${stdout}\n${stderr}\n${err instanceof Error ? err.message : String(err)}`;
+        if (isMissingR2ObjectError(msg)) {
+          return null;
+        }
+        throw new Error(`R2 get failed for ${bucket}/${objectKey}: ${stderr.trim() || "unexpected error"}`);
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+    },
+
+    putObject(bucket, objectKey, localFile, contentType = JSON_CONTENT_TYPE, storageClass = DEFAULT_STORAGE_CLASS) {
+      try {
+        execFileSync(
+          cmd,
+          [
+            ...prefixArgs,
+            ...buildWranglerPutArgs(bucket, objectKey, localFile, contentType, storageClass),
+          ],
+          {
+            cwd,
+            env,
+            stdio: ["ignore", "pipe", "pipe"],
+            encoding: "utf-8",
+          },
+        );
+      } catch (err) {
+        const stderr = err && typeof err === "object" ? String(err.stderr ?? "") : "";
+        throw new Error(`R2 put failed for ${bucket}/${objectKey}: ${stderr.trim() || "unexpected error"}`);
+      }
+    },
+  };
+}
+
+function loadAllowlistEntries(allowlistPath, factorIds) {
+  const raw = readFileSync(resolve(allowlistPath));
+  const allowlist = parseStrictJson(raw, "allowlist");
+  if (
+    allowlist.schema_version !== "factor_publication_allowlist_v1" ||
+    allowlist.api_version !== "v1" ||
+    allowlist.research_only !== true ||
+    allowlist.trade_ready !== false ||
+    !Array.isArray(allowlist.entries)
+  ) {
+    throw new Error("Invalid publication allowlist document");
+  }
+  const filterSet = factorIds && factorIds.length > 0 ? new Set(factorIds) : null;
+  const entries = allowlist.entries.filter(
+    (entry) =>
+      isPlainObject(entry) &&
+      (!filterSet || filterSet.has(entry.factor_id)),
+  );
+  if (filterSet) {
+    for (const id of filterSet) {
+      if (!entries.some((entry) => entry.factor_id === id)) {
+        throw new Error(`Requested factor_id is not in allowlist: ${id}`);
+      }
+    }
+  }
+  return entries;
+}
+
+function buildPointerPayload(receipt, generation, updatedAt) {
+  return {
+    schema_version: "factor_latest_pointer_v1",
+    factor_id: receipt.factor_id,
+    factor_version: receipt.factor_version,
+    pool: receipt.pool,
+    snapshot_id: receipt.snapshot_id,
+    revision: receipt.revision,
+    as_of: receipt.as_of,
+    payload_sha256: receipt.payload_sha256,
+    manifest_sha256: receipt.manifest_sha256,
+    generation,
+    updated_at: updatedAt,
+  };
+}
+
+function publishPointerIfAdvancing({
+  r2Client,
+  bucket,
+  pointerKey,
+  targetReceipt,
+  nowIso,
+}) {
+  const remotePointerBytes = r2Client.getObject(bucket, pointerKey);
+  let remotePointer = null;
+  if (remotePointerBytes !== null) {
+    remotePointer = parseStrictJson(remotePointerBytes, `remote pointer ${pointerKey}`);
+    const cmp = compareSessionRevision(targetReceipt, remotePointer);
+    if (cmp < 0) {
+      return { action: "kept_newer", generation: remotePointer.generation, as_of: remotePointer.as_of };
+    }
+    if (cmp === 0) {
+      if (remotePointer.snapshot_id === targetReceipt.snapshot_id) {
+        return { action: "already_current", generation: remotePointer.generation, as_of: remotePointer.as_of };
+      }
+      throw new Error(
+        `Pointer conflict at ${pointerKey}: same (as_of=${targetReceipt.as_of}, revision=${targetReceipt.revision}) with different snapshot_id`,
+      );
+    }
+  }
+
+  const nextGeneration = remotePointer ? Number(remotePointer.generation) + 1 : 1;
+  if (!Number.isInteger(nextGeneration) || nextGeneration < 1) {
+    throw new Error(`Invalid remote pointer generation at ${pointerKey}`);
+  }
+  const pointerDoc = buildPointerPayload(
+    targetReceipt,
+    nextGeneration,
+    nowIso ?? targetReceipt.published_at,
+  );
+  const pointerBytes = Buffer.from(`${JSON.stringify(pointerDoc)}\n`, "utf-8");
+  const tempDir = mkdtempSync(join(tmpdir(), "factor-r2-ptr-"));
+  const tempFile = join(tempDir, "latest-pointer.json");
+  try {
+    writeFileSync(tempFile, pointerBytes);
+    r2Client.putObject(bucket, pointerKey, tempFile, JSON_CONTENT_TYPE, DEFAULT_STORAGE_CLASS);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+  return { action: "advanced", generation: nextGeneration, as_of: targetReceipt.as_of };
+}
+
+function uploadImmutableStep({ r2Client, bucket, step, checkExisting }) {
+  if (checkExisting) {
+    const existingBytes = r2Client.getObject(bucket, step.object_key);
+    if (existingBytes !== null) {
+      const existingSha = sha256Hex(existingBytes);
+      if (existingSha !== step.sha256) {
+        throw new Error(
+          `Immutable object conflict at ${step.object_key}: remote sha256=${existingSha} != local sha256=${step.sha256}`,
+        );
+      }
+      return "skipped_existing_immutable";
+    }
+  }
+  r2Client.putObject(bucket, step.object_key, step.local_file, step.content_type, DEFAULT_STORAGE_CLASS);
+  return "uploaded";
+}
+
+export function publishSnapshotsToR2(opts) {
+  const storeRoot = resolve(opts.storeRoot);
+  const prefix = String(opts.prefix ?? DEFAULT_PREFIX).trim().replace(/^\/+|\/+$/g, "");
+  const bucket = assertValidBucket(opts.bucket ?? DEFAULT_BUCKET);
+  const dryRun = Boolean(opts.dryRun);
+  const skipIfMissingSecrets = Boolean(opts.skipIfMissingSecrets);
+  const requireAll = Boolean(opts.requireAll);
+  const env = opts.env ?? process.env;
+  const nowIso = opts.nowIso ?? null;
+
+  const allowlistPath = resolve(
+    opts.allowlistPath ??
+      join(fileURLToPath(new URL(".", import.meta.url)), "..", "src", "config", "publication_allowlist.json"),
+  );
+
+  if (!dryRun && (!String(env.CLOUDFLARE_API_TOKEN ?? "").trim() || !String(env.CLOUDFLARE_ACCOUNT_ID ?? "").trim())) {
+    if (skipIfMissingSecrets) {
+      return {
+        status: "skipped_missing_secrets",
+        bucket,
+        prefix,
+        dry_run: false,
+        reason: "CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set",
+        results: [],
+      };
+    }
+    throw new Error("Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID");
+  }
+
+  const entries = loadAllowlistEntries(allowlistPath, opts.factorIds);
+  const r2Client = dryRun ? null : (opts.r2Client ?? createWranglerR2Client({ env, cwd: opts.cwd }));
+  const results = [];
+  let hasError = false;
+
+  for (const entry of entries) {
+    const label = `${entry.factor_id}@${entry.factor_version}/${entry.pool_id}`;
+    const pointerFile = join(
+      storeRoot,
+      ...prefix.split("/"),
+      "latest",
+      entry.factor_id,
+      entry.factor_version,
+      entry.pool_id,
+    );
+    if (!existsSync(pointerFile)) {
+      if (requireAll) {
+        hasError = true;
+      }
+      results.push({
+        factor_id: entry.factor_id,
+        factor_version: entry.factor_version,
+        pool: entry.pool_id,
+        status: "missing_local_snapshot",
+        reason: `pointer not found: ${pointerFile}`,
+      });
+      continue;
+    }
+
+    try {
+      const plan = validateAndBuildUploadPlan({
+        storeRoot,
+        factorId: entry.factor_id,
+        version: entry.factor_version,
+        poolId: entry.pool_id,
+        prefix,
+        allowlistPath,
+        bucket,
+        includePointer: true,
+      });
+      assertAtomicUploadPlan(plan, prefix);
+      if (plan.uploads.length !== 5) {
+        throw new Error(`Expected latest_pointer step in upload plan for ${label}`);
+      }
+
+      if (dryRun) {
+        results.push({
+          factor_id: entry.factor_id,
+          factor_version: entry.factor_version,
+          pool: entry.pool_id,
+          snapshot_id: plan.snapshot_id,
+          as_of: plan.as_of,
+          revision: plan.revision,
+          coverage: plan.coverage,
+          status: "dry_run_validated",
+          upload_order: plan.uploads.map((u) => ({
+            step: u.step,
+            kind: u.kind,
+            immutable: u.immutable,
+            object_key: u.object_key,
+            sha256: u.sha256,
+            storage_class: DEFAULT_STORAGE_CLASS,
+          })),
+          commands: plan.uploads.map((u) =>
+            `npx ${buildWranglerPutArgs(bucket, u.object_key, u.local_file, u.content_type, DEFAULT_STORAGE_CLASS)
+              .map((arg) => (/[\s;]/.test(arg) ? `"${arg}"` : arg))
+              .join(" ")}`,
+          ),
+        });
+        continue;
+      }
+
+      const [payloadStep, manifestStep, receiptStep, indexStep, pointerStep] = plan.uploads;
+      const localReceipt = parseStrictJson(readFileSync(receiptStep.local_file), "local receipt");
+      const stepOutcomes = {};
+
+      // Check canonical receipt first so repeated CI runs for the same as_of/payload
+      // never overwrite immutable receipt/manifest metadata generated with a new timestamp.
+      const remoteReceiptBytes = r2Client.getObject(bucket, receiptStep.object_key);
+      let targetReceipt = localReceipt;
+      if (remoteReceiptBytes !== null) {
+        const remoteReceipt = parseStrictJson(remoteReceiptBytes, `remote receipt ${receiptStep.object_key}`);
+        if (
+          remoteReceipt.snapshot_id !== localReceipt.snapshot_id ||
+          remoteReceipt.payload_sha256 !== localReceipt.payload_sha256
+        ) {
+          throw new Error(
+            `Receipt conflict at ${receiptStep.object_key}: snapshot_id or payload_sha256 mismatch`,
+          );
+        }
+        stepOutcomes.payload = "skipped_existing_snapshot";
+        stepOutcomes.manifest = "skipped_existing_snapshot";
+        stepOutcomes.receipt = "skipped_existing_snapshot";
+        stepOutcomes.snapshot_index = "skipped_existing_snapshot";
+        targetReceipt = remoteReceipt;
+      } else {
+        stepOutcomes.payload = uploadImmutableStep({
+          r2Client,
+          bucket,
+          step: payloadStep,
+          checkExisting: true,
+        });
+        stepOutcomes.manifest = uploadImmutableStep({
+          r2Client,
+          bucket,
+          step: manifestStep,
+          checkExisting: true,
+        });
+        stepOutcomes.receipt = uploadImmutableStep({
+          r2Client,
+          bucket,
+          step: receiptStep,
+          checkExisting: false,
+        });
+        stepOutcomes.snapshot_index = uploadImmutableStep({
+          r2Client,
+          bucket,
+          step: indexStep,
+          checkExisting: true,
+        });
+      }
+
+      // Mutable latest pointer is ALWAYS handled LAST.
+      const pointerOutcome = publishPointerIfAdvancing({
+        r2Client,
+        bucket,
+        pointerKey: pointerStep.object_key,
+        targetReceipt,
+        nowIso,
+      });
+      stepOutcomes.latest_pointer = pointerOutcome.action;
+
+      results.push({
+        factor_id: entry.factor_id,
+        factor_version: entry.factor_version,
+        pool: entry.pool_id,
+        snapshot_id: targetReceipt.snapshot_id,
+        as_of: targetReceipt.as_of,
+        revision: targetReceipt.revision,
+        coverage: plan.coverage,
+        status:
+          pointerOutcome.action === "advanced"
+            ? "published"
+            : pointerOutcome.action === "already_current"
+              ? "already_published"
+              : "published_historical_kept_newer",
+        pointer: pointerOutcome,
+        steps: stepOutcomes,
+      });
+    } catch (err) {
+      hasError = true;
+      results.push({
+        factor_id: entry.factor_id,
+        factor_version: entry.factor_version,
+        pool: entry.pool_id,
+        status: "error",
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return {
+    status: hasError ? "partial_or_failed" : dryRun ? "dry_run_ok" : "ok",
+    bucket,
+    prefix,
+    dry_run: dryRun,
+    research_only: true,
+    trade_ready: false,
+    results,
+  };
+}
+
+function parseCliArgs(argv) {
+  const args = { factorIds: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = argv[i];
+    if (flag === "--dry-run") {
+      args.dryRun = true;
+      continue;
+    }
+    if (flag === "--skip-if-missing-secrets") {
+      args.skipIfMissingSecrets = true;
+      continue;
+    }
+    if (flag === "--require-all") {
+      args.requireAll = true;
+      continue;
+    }
+    const next = argv[i + 1];
+    if (next === undefined) {
+      throw new Error(`Missing value for flag ${flag}`);
+    }
+    switch (flag) {
+      case "--store-root":
+        args.storeRoot = next;
+        break;
+      case "--allowlist":
+        args.allowlistPath = next;
+        break;
+      case "--prefix":
+        args.prefix = next;
+        break;
+      case "--bucket":
+        args.bucket = next;
+        break;
+      case "--factor-id":
+        args.factorIds.push(next);
+        break;
+      case "--now":
+        args.nowIso = next;
+        break;
+      default:
+        throw new Error(`Unknown flag: ${flag}`);
+    }
+    i += 1;
+  }
+  return args;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  try {
+    const args = parseCliArgs(process.argv.slice(2));
+    if (!args.storeRoot) {
+      throw new Error("Missing required argument: --store-root");
+    }
+    const summary = publishSnapshotsToR2(args);
+    process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+    if (summary.status === "partial_or_failed") {
+      process.exit(1);
+    }
+  } catch (err) {
+    process.stderr.write(`ERROR: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  }
+}

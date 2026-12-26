@@ -8,9 +8,10 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test": "node --test tests/worker.test.ts",
+    "test": "node --test tests/worker.test.ts tests/publish-r2.test.mjs",
     "types": "wrangler types",
     "dry-run": "wrangler deploy --dry-run",
-    "pack-snapshot": "node scripts/validate-and-pack-snapshot.mjs"
+    "pack-snapshot": "node scripts/validate-and-pack-snapshot.mjs",
+    "publish-r2": "node scripts/publish-snapshots-to-r2.mjs"
   }
 }

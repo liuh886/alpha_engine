@@ -14,10 +14,13 @@
   // Enable only behind Cloudflare Access or a private custom domain route.
   "workers_dev": false,
   "preview_urls": false,
-  // Uncomment after creating the bucket and attaching the custom domain in Cloudflare Dashboard:
-  // "routes": [
-  //   { "pattern": "api-alpha.zhihaol.eu.org", "custom_domain": true }
-  // ],
+  // Custom domain route enabled so `wrangler deploy --secrets-file <tmp.json>` attaches
+  // https://api-alpha.zhihaol.eu.org immediately (protected by fail-closed FACTOR_API_TOKEN,
+  // no CORS headers, workers_dev=false, preview_urls=false). Verify no conflicting DNS
+  // record exists for api-alpha.zhihaol.eu.org in Cloudflare Dashboard before deploying.
+  "routes": [
+    { "pattern": "api-alpha.zhihaol.eu.org", "custom_domain": true }
+  ],
   "observability": {
     "enabled": true,
     "redact_query_string": true,
