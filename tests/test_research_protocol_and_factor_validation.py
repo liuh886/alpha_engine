@@ -379,3 +379,28 @@ def test_committed_research_protocols_pass_schema_and_safety_boundaries():
         normalized = validate_research_protocol(raw)
         assert normalized["schema_version"] == PROTOCOL_SCHEMA
         assert len(protocol_sha256(normalized)) == 64
+
+
+def test_identical_momentum_has_zero_relative_spread_at_every_cost():
+    panel = {
+        f"2024-01-{i+1:02d}": {str(j): float((j+i) % 8) for j in range(8)}
+        for i in range(12)
+    }
+    report = evaluate_factor_validation(
+        factor_id="identical", factor_values=panel, momentum_values=panel,
+        forward_returns={day: {s: x / 100 for s, x in row.items()} for day, row in panel.items()},
+    )
+    stress = report["portfolio"]["cost_stress"]
+    assert stress[0]["mean_net_per_period"] > stress[-1]["mean_net_per_period"]
+    assert [row["mean_net_increment_vs_simple_momentum"] for row in stress] == [0, 0, 0]
+
+
+def test_us87_nonoverlapping_windows_respect_exit_and_holdout():
+    from scripts.us87_diagnostic_worker import windows
+
+    assert list(windows(range(41))) == []
+    assert list(windows(range(42))) == [(20, 21, 41)]
+    observations = list(windows(range(725)))
+    assert len(observations) == 35
+    assert all(entry == t + 1 and end == t + 21 and end < 725 for t, entry, end in observations)
+    assert all(a[2] == b[1] for a, b in zip(observations, observations[1:]))

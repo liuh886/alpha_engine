@@ -35,7 +35,7 @@ async function install(page: Page, options: { count?: number; badHash?: boolean;
 }
 async function open(page: Page) {
   await page.goto('/#/app');
-  await page.getByRole('button', { name: 'Racetrack research', exact: true }).click();
+  await page.getByRole('link', { name: 'Racetrack research', exact: true }).click();
 }
 async function noOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(2);
@@ -48,7 +48,7 @@ test('NAV, published Top 10, lazy detail, windows and selection work together', 
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   const fixture = await install(page);
   await page.goto('/#/app'); expect(fixture.reads).toHaveLength(0);
-  await page.getByRole('button', { name: 'Racetrack research', exact: true }).click();
+  await page.getByRole('link', { name: 'Racetrack research', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Racetrack normalized NAV comparison' }).locator('canvas').first()).toBeVisible();
   const board = page.getByRole('region', { name: 'Published Top 10' });
   await expect(board.locator('tbody tr')).toHaveCount(10);
@@ -86,7 +86,7 @@ test('NAV, published Top 10, lazy detail, windows and selection work together', 
   await page.screenshot({ path: info.outputPath(`racetrack-${info.project.name}-detail.png`) });
   await page.getByRole('button', { name: 'Close runner detail', exact: true }).click();
   await expect(detail).toHaveCount(0);
-  await page.getByRole('button', { name: 'Strategy monitor', exact: true }).click();
+  await page.getByRole('link', { name: "Back to today's brief", exact: true }).click();
   await expect(page.getByRole('region', { name: 'Daily research brief' })).toBeVisible();
 });
 test('market change discards late US reads and keeps CN evidence separate', async ({ page }) => {
@@ -213,7 +213,7 @@ test('first season shows one dual-role pool racer, negative return-points and ho
   await page.reload();
   await expect(page.getByRole('button', { name: '1Y', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(board).toContainText('Short history · not ranked');
-  await page.getByRole('button', { name: 'Strategy monitor', exact: true }).click();
+  await page.getByRole('link', { name: "Back to today's brief", exact: true }).click();
   await expect(page.getByRole('region', { name: 'Daily research brief' })).toBeVisible();
   expect(errors).toEqual([]);
 });

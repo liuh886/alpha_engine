@@ -19,6 +19,29 @@ Chart presentation follows [Strategy chart quality](chart_quality.md).
 
 ## Local Agent start here
 
+### Research allocation from 2026-12-26
+
+Plan ten engineering days as follows. Review actual time and receipts weekly.
+These are targets, not measured usage.
+
+| Days | Work | Exit evidence |
+| --- | --- | --- |
+| 7 | US87 and CN130 hypothesis testing on Colab | Pre-registered comparison, dated return receipt, cost-matched baselines and a recorded rejection or independent validation |
+| 2 | Incremental data and read-only API | Exact cutoff, lifecycle exclusions, fresh authenticated read and failure isolation |
+| 1 | Console | Explain an existing result with dates, benchmark and uncertainty. No browser-triggered experiments |
+
+Today compares historical results over one month, three months or one year.
+Require full horizon coverage and a benchmark wealth observation on every
+strategy date. Exclude frozen traces from this comparison and retain them in
+Strategies. Keep the Research Lab as the only Racetrack renderer.
+
+Keep the US87 risk-adjusted momentum holdout sealed through 2027-02-26.
+Prioritize an independent CN130 test of residual Alpha158 information after
+size, sector and momentum controls. Freeze the label, costs, family size and
+out-of-sample split before examining returns. A descriptive snapshot may be
+current while its predictive value remains unknown. Only publish through the
+existing private allowlist after evidence review and explicit approval.
+
 The product serves one operator in two complementary modes: governed local CLI
 research and this read-only four-strategy Console. The accepted
 [single-user ADR](../adr/0003-single-user-local-quant-research-platform.md)

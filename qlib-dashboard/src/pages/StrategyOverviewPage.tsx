@@ -1,5 +1,5 @@
-import { lazy, Suspense } from 'react';
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import { ExcessPanel } from '@/components/ExcessPanel';
+import { Link, Navigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ArrowRight, FlaskConical } from 'lucide-react';
 import { BenchmarkMarketCards } from '@/components/BenchmarkMarketCards';
 import { DailyResearchBrief } from '@/components/DailyResearchBrief';
@@ -13,10 +13,7 @@ import { useStockRankings } from '@/hooks/useStockRankings';
 import { briefHeadline, buildBriefEntries, nextReviewLabel, summarizeBrief } from '@/lib/research-brief';
 import type { RunWorkspaceContext } from '@/lib/run-workspace';
 
-const Racetrack = lazy(() => import('@/components/racetrack/RacetrackWorkspace')
-  .then(module => ({ default: module.RacetrackWorkspace })));
-
-function TodayWorkspace({ onOpenRacetrack }: { onOpenRacetrack: () => void }) {
+function TodayWorkspace() {
   const { operations } = useOutletContext<RunWorkspaceContext>();
   const ranking = useModelRanking(operations.formalRuns, { includeIndices: true, includeExcess: false });
   const stockRankings = useStockRankings();
@@ -27,17 +24,15 @@ function TodayWorkspace({ onOpenRacetrack }: { onOpenRacetrack: () => void }) {
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-16">
     <header className="border-b pb-5">
-      <p className="ae-kicker">Decision-first research workspace</p>
-      <h1 className="ae-page-title mt-2">What are the strategies doing now?</h1>
-      <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-        Start with verified changes, the reason behind each observation and the next allowed review.
-        This is research evidence, not an order or live market feed.
-      </p>
+      <p className="ae-kicker">Today / Research only</p>
+      <h1 className="ae-page-title mt-2 font-serif">What are the strategies doing now?</h1>
       <p data-testid="today-decision-summary" role="status" className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 border-l-2 border-primary/50 pl-2.5 text-sm">
         <span className="font-medium">{briefHeadline(summary, entries.length)}</span>
         {nextReview && <span className="text-muted-foreground">· {nextReview}</span>}
       </p>
     </header>
+
+    <ExcessPanel rows={ranking.rows} loading={ranking.loading} />
 
     <BenchmarkMarketCards
       rows={ranking.rows}
@@ -109,8 +104,7 @@ function TodayWorkspace({ onOpenRacetrack }: { onOpenRacetrack: () => void }) {
         <div><h2 className="text-sm font-semibold">Independent research</h2>
           <p className="mt-1 text-xs text-muted-foreground">Racetrack and RDI are separate studies, not a fifth formal strategy.</p></div></div>
       <div className="flex flex-wrap gap-3">
-        <button type="button" className="min-h-10 rounded-md border bg-card px-3 text-xs"
-          onClick={onOpenRacetrack}>Racetrack research</button>
+        <Link to="/research?section=racetrack" className="inline-flex min-h-10 items-center rounded-md border bg-card px-3 text-xs">Racetrack research</Link>
         <Link to="/research?section=rdi" className="inline-flex min-h-10 items-center text-xs text-primary underline">RDI research</Link>
       </div>
     </section>
@@ -118,27 +112,12 @@ function TodayWorkspace({ onOpenRacetrack }: { onOpenRacetrack: () => void }) {
 }
 
 export function StrategyOverviewPage() {
-  const [params, setParams] = useSearchParams();
-
-  const legacyRace = params.get('view') === 'racetrack';
-  const setLegacyRace = (next: boolean) => setParams(previous => {
-    const updated = new URLSearchParams(previous);
-    if (next) updated.set('view', 'racetrack');
-    else updated.delete('view');
-    return updated;
-  });
-  if (legacyRace) return <div className="mx-auto max-w-[1500px] space-y-4 pb-16">
-    <header><h1 className="text-xl font-bold tracking-tight md:text-2xl">Racetrack research</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Published local research evidence, with its original dates and limitations.</p></header>
-    <div className="flex flex-wrap gap-2">
-      <button type="button" onClick={() => setLegacyRace(false)}
-        className="min-h-10 rounded-md border px-4 text-sm">Strategy monitor</button>
-      <Link to="/research" className="inline-flex min-h-10 items-center rounded-md border px-4 text-sm text-primary">
-        Open Research Lab
-      </Link>
-    </div>
-    <Suspense fallback={<p role="status">Loading Racetrack…</p>}><Racetrack /></Suspense>
-  </div>;
-
-  return <TodayWorkspace onOpenRacetrack={() => setLegacyRace(true)} />;
+  const [params] = useSearchParams();
+  if (params.get('view') === 'racetrack') {
+    const search = new URLSearchParams(params);
+    search.delete('view');
+    search.set('section', 'racetrack');
+    return <Navigate replace to={{ pathname: '/research', search: search.toString() }} />;
+  }
+  return <TodayWorkspace />;
 }

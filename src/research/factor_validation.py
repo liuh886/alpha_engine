@@ -551,13 +551,23 @@ def _exposures(
     return report
 
 
+def _reprice(portfolio: Mapping[str, Any], cost_bps: float) -> dict[str, Any]:
+    """Reprice the same holdings under stress without repeating the selection."""
+    net = [
+        gross - turnover * (cost_bps / 10_000.0)
+        for gross, turnover in zip(portfolio["gross"], portfolio["turnover"], strict=True)
+    ]
+    return {**portfolio, "net": net, "cost_bps": cost_bps}
+
+
 def _portfolio_comparison(
     strategy: Mapping[str, Any],
     baseline: Mapping[str, Any] | None,
 ) -> dict[str, Any] | None:
     if baseline is None:
         return None
-    dates = [day for day in strategy["dates"] if day in set(baseline["dates"])]
+    baseline_days = set(baseline["dates"])
+    dates = [day for day in strategy["dates"] if day in baseline_days]
     if not dates:
         return None
     by_day_strategy = dict(zip(strategy["dates"], strategy["net"]))
@@ -661,9 +671,8 @@ def evaluate_factor_validation(
     vs_momentum = _portfolio_comparison(strategy, momentum_portfolio)
     cost_stress = []
     for multiplier in stress_multipliers:
-        scaled = _top_portfolio(
-            factor_values, forward_returns, top_fraction=top_fraction, cost_bps=cost_bps * float(multiplier)
-        )
+        stressed_cost = cost_bps * float(multiplier)
+        scaled = _reprice(strategy, stressed_cost)
         vs_ew_scaled = _portfolio_comparison(scaled, ew_baseline)
         row = {
             "multiplier": _clean(multiplier, 4),
@@ -674,7 +683,7 @@ def evaluate_factor_validation(
             ),
         }
         if momentum_portfolio is not None:
-            vs_momentum_scaled = _portfolio_comparison(scaled, momentum_portfolio)
+            vs_momentum_scaled = _portfolio_comparison(scaled, _reprice(momentum_portfolio, stressed_cost))
             row["mean_net_increment_vs_simple_momentum"] = (
                 vs_momentum_scaled["mean_per_period"] if vs_momentum_scaled is not None else None
             )
