@@ -37,6 +37,19 @@ def exchange_sessions(market: str, start: str, end: str) -> list[str]:
     return [session.date().isoformat() for session in sessions]
 
 
+def signal_record_window(market: str, session: str) -> tuple[datetime, datetime]:
+    """Return [market close, following exchange open) as UTC instants."""
+    import exchange_calendars as xcals
+
+    try:
+        exchange = xcals.get_calendar(EXCHANGE_CALENDAR_IDS[market])
+        close = exchange.session_close(session)
+        following = exchange.session_open(exchange.next_session(session))
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        raise MarketSessionClockError(f"no decision window for {market}/{session}") from exc
+    return close.to_pydatetime(), following.to_pydatetime()
+
+
 def completed_market_date(
     market: str,
     requested_as_of: str,

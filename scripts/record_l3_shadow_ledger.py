@@ -81,7 +81,7 @@ def _parse_utc(value: object, *, field: str) -> datetime:
     except ValueError as exc:
         raise ShadowLedgerError(f"{field} is not a valid ISO timestamp") from exc
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        raise ShadowLedgerError(f"{field} must include a UTC offset")
     return parsed.astimezone(timezone.utc)
 
 
@@ -108,7 +108,7 @@ def _record_timestamp(recorded_at_utc: str | datetime | None) -> datetime:
     else:
         parsed = _parse_utc(recorded_at_utc, field="recorded_at_utc")
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        raise ShadowLedgerError("recorded_at_utc must include a UTC offset")
     return parsed.astimezone(timezone.utc)
 
 
@@ -192,6 +192,9 @@ def validate_veto_track(
         if timestamp > recorded_at:
             return None, f"veto_memo_future_timestamp:{field}"
 
+    if not decision_at <= published_at <= fetched_at or approval_at < decision_at:
+        return None, "veto_memo_timestamps_out_of_order"
+
     tracks = memo.get("tracks")
     if not isinstance(tracks, Mapping):
         return None, "veto_memo_tracks_missing"
@@ -225,6 +228,8 @@ def validate_veto_track(
             return None, f"veto_memo_source_invalid:{index}:{exc}"
         if source_published > recorded_at or source_fetched > recorded_at:
             return None, f"veto_memo_source_future_timestamp:{index}"
+        if not source_published <= source_fetched <= decision_at:
+            return None, f"veto_memo_source_unknown_at_decision:{index}"
         source_urls.add(url)
 
     veto_items = track.get("veto")
@@ -243,6 +248,28 @@ def validate_veto_track(
                 return None, f"veto_memo_veto_source_unknown:{index}"
 
     return dict(track), None
+
+
+def _timely_selection(
+    market: str, session: str, recorded_at: datetime,
+    selection: Mapping[str, Any] | None, veto_audit: Mapping[str, Any] | None,
+) -> bool:
+    """Late, unbound and pre-close records cannot establish a forecast."""
+    from src.research.market_session_clock import MarketSessionClockError, signal_record_window
+
+    if not isinstance(selection, Mapping) or selection.get("verdict") != "READY_FOR_L3_SHADOW_RUN":
+        return False
+    try:
+        close, next_open = signal_record_window(market, session)
+        generated = _parse_utc(selection.get("receipt_generated_at_utc"), field="generated_at_utc")
+        if not close <= generated <= recorded_at < next_open:
+            return False
+        if veto_audit is not None:
+            decision = _parse_utc(veto_audit.get("veto_decision_at"), field="veto_decision_at")
+            return generated <= decision <= recorded_at
+        return True
+    except (MarketSessionClockError, ShadowLedgerError):
+        return False
 
 
 def build_shadow_entry(
@@ -271,8 +298,11 @@ def build_shadow_entry(
         raise ShadowLedgerError("top_symbols must not contain duplicates")
     recorded_at = _record_timestamp(recorded_at_utc)
     as_of = _iso_date(as_of_date, field="as_of_date")
+    timely = _timely_selection(market, as_of, recorded_at, selection_metadata, veto_audit)
     if record_kind is None:
-        record_kind = "qualified_prospective" if as_of >= recorded_at.date().isoformat() else "historical_demo"
+        record_kind = "qualified_prospective" if timely else "historical_demo"
+    elif record_kind == "qualified_prospective" and not timely:
+        raise ShadowLedgerError("prospective entry requires a timely source and recording")
     if record_kind not in {
         "qualified_prospective",
         "historical_demo",
@@ -311,6 +341,10 @@ def build_shadow_entry(
         core["veto_audit"] = veto_audit
     if event_positions is not None:
         core["event_positions"] = event_positions
+    if record_kind == "qualified_prospective":
+        # Bind the timestamp for new prospective evidence. Historical hashes remain unchanged.
+        core["schema_version"] = "1.2"
+        core["recorded_at_utc"] = recorded_at.isoformat()
     entry_sha = _canonical_hash(core)
     return {
         **core,
@@ -322,6 +356,15 @@ def build_shadow_entry(
 def append_shadow_entry(ledger_path: Path, entry: dict[str, Any]) -> dict[str, Any]:
     if entry.get("research_only") is not True or entry.get("trade_ready") is not False:
         raise ShadowLedgerError("shadow ledger entry violates research_only/trade_ready boundary")
+    prospective = entry.get("record_kind") == "qualified_prospective"
+    if prospective:
+        core = {k: v for k, v in entry.items() if k != "entry_sha256"}
+        if _canonical_hash(core) != entry.get("entry_sha256") or not _timely_selection(
+            entry.get("market"), entry.get("as_of_date"),
+            _parse_utc(entry.get("recorded_at_utc"), field="recorded_at_utc"),
+            entry.get("selection"), entry.get("veto_audit"),
+        ):
+            raise ShadowLedgerError("unverified prospective timestamp or source")
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
 
     existing: list[dict[str, Any]] = []
@@ -335,7 +378,13 @@ def append_shadow_entry(ledger_path: Path, entry: dict[str, Any]) -> dict[str, A
         if row.get("record_type") == "errata":
             continue
         if row.get("as_of_date") == entry["as_of_date"]:
-            if row.get("entry_sha256") == entry["entry_sha256"]:
+            if prospective:
+                # Preserve the original timestamp when retrying the same timely recording.
+                retry = {**core, "recorded_at_utc": row.get("recorded_at_utc")}
+                previous = {k: v for k, v in row.items() if k != "entry_sha256"}
+                if retry == previous and row.get("entry_sha256") == _canonical_hash(previous):
+                    return {"status": "already_recorded", "ledger_path": str(ledger_path), "entry": row}
+            elif row.get("entry_sha256") == entry["entry_sha256"]:
                 return {"status": "already_recorded", "ledger_path": str(ledger_path), "entry": row}
             raise ShadowLedgerError(
                 f"conflicting shadow entry for {entry['shadow_id']} on {entry['as_of_date']}: "
@@ -375,6 +424,8 @@ def _qualified_candidate_from_receipt(
         return None, "missing_top_level_verdict"
     if verdict != "READY_FOR_L3_SHADOW_RUN":
         return None, f"verdict_not_ready:{verdict}"
+    if receipt.get("research_only") is not True or receipt.get("trade_ready") is not False:
+        return None, "receipt_truth_boundary_invalid"
     recommended = receipt.get("recommended_candidate")
     if not isinstance(recommended, Mapping):
         return None, "recommended_candidate_missing"
@@ -518,6 +569,7 @@ def record_from_arena_receipts(
             "input_snapshot_data_hash": bundle["data_hash"],
             "input_snapshot_slice_id": bundle["slice_id"],
             "input_snapshot_cutoff": bundle["cutoff"],
+            "receipt_generated_at_utc": receipt.get("generated_at_utc"),
         }
         entry_a = build_shadow_entry(
             shadow_id=shadow_id,
@@ -803,6 +855,7 @@ def _compute_asymmetric_snapshot(
             "max_slots": max_slots,
             "fresh_triggers_count": len(fresh_triggers),
         },
+        record_kind="exploratory",
         source_artifact="artifacts/research_studies/asymmetric_convexity_20261216/asymmetric_exit_grid.json",
         event_positions={
             "active_positions": capped,

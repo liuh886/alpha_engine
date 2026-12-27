@@ -92,6 +92,7 @@ def _receipt(
     recommended = {"name": recommended_name, **variants[recommended_name]} if recommended_name in variants else {}
     payload = {
         "track": "track_b_cn130_l2_challenger",
+        "generated_at_utc": "2026-11-27T08:00:00Z",
         "market": "cn",
         "pool_id": "cn_selected_equities_v3",
         "cutoff": "2026-11-27",
@@ -314,6 +315,7 @@ def test_qualified_shadow_recording_requires_ready_receipt_and_bound_snapshot(tm
 def test_qualified_prospective_record_uses_record_day_kind(tmp_path: Path):
     receipt = _receipt(verdict="READY_FOR_L3_SHADOW_RUN")
     receipt["cutoff"] = "2026-12-22"
+    receipt["generated_at_utc"] = "2026-12-22T07:15:00Z"
     receipt["latest_snapshots"]["CN_Floor10_H20_20bps"].update(
         {"cutoff": "2026-12-22", "as_of": "2026-12-22"}
     )
@@ -325,6 +327,10 @@ def test_qualified_prospective_record_uses_record_day_kind(tmp_path: Path):
     )
     entry = next(r["entry"] for r in result if r["status"] == "appended")
     assert entry["record_kind"] == "qualified_prospective"
+    retry = record_from_arena_receipts(
+        arena_dir=path.parent, ledger_dir=tmp_path / "ledgers", recorded_at_utc="2026-12-22T10:01:00Z",
+    )
+    assert retry[0]["status"] == "already_recorded" and retry[0]["entry"] == entry
 
 
 def test_veto_group_b_requires_v2_provenance_and_exact_basket_time(tmp_path: Path):
@@ -499,3 +505,42 @@ def test_shadow_entry_rejects_duplicate_symbols_and_conflicts(tmp_path: Path):
     conflict = {**base, "top_symbols": ["A", "C"]}
     with pytest.raises(ShadowLedgerError, match="conflicting shadow entry"):
         append_shadow_entry(ledger, build_shadow_entry(**conflict))
+
+
+@pytest.mark.parametrize("generated,recorded,expected", [
+    ("2026-11-27T18:00:00Z", "2026-11-27T18:00:01Z", "qualified_prospective"),
+    ("2026-11-27T18:01:00Z", "2026-11-30T14:29:59Z", "qualified_prospective"),
+    ("2026-11-27T17:59:59Z", "2026-11-27T18:00:01Z", "historical_demo"),
+    ("2026-11-27T18:01:00Z", "2026-11-30T14:30:00Z", "historical_demo"),
+    ("2026-11-27T18:01:00Z", "2026-11-27T18:00:30Z", "historical_demo"),
+    ("2026-11-27T18:01:00", "2026-11-27T18:10:00Z", "historical_demo"),
+    (None, "2026-11-27T19:00:00Z", "historical_demo"),
+])
+def test_qualification_respects_exchange_early_close_and_following_open(tmp_path, generated, recorded, expected):
+    receipt = _receipt()
+    receipt.update(market="us", pool_id="us_selected_equities_v2", generated_at_utc=generated)
+    snapshot = receipt["latest_snapshots"]["CN_Floor10_H20_20bps"]
+    snapshot.update(market="us", pool_id=receipt["pool_id"])
+    path = _write_json(tmp_path / "arena/us87_l2_challenger.json", receipt)
+    results = record_from_arena_receipts(
+        arena_dir=path.parent, ledger_dir=tmp_path / "records", recorded_at_utc=recorded,
+    )
+    entry = next(r["entry"] for r in results if r["status"] == "appended")
+    assert entry["record_kind"] == expected
+    if expected == "qualified_prospective":
+        altered = {**entry, "recorded_at_utc": "2026-11-28T12:00:00Z"}
+        with pytest.raises(ShadowLedgerError, match="timestamp"):
+            append_shadow_entry(tmp_path / "altered.jsonl", altered)
+
+
+def test_veto_requires_source_known_before_decision(tmp_path):
+    path = _write_json(tmp_path / "arena/cn130_l2_challenger.json", _receipt())
+    memo = _valid_veto_memo(shadow_id="cn130_floor10_h20")
+    memo["tracks"]["cn130_floor10_h20"]["sources"][0]["fetched_at"] = "2026-11-27T22:51:00Z"
+    results = record_from_arena_receipts(
+        arena_dir=path.parent, ledger_dir=tmp_path / "records",
+        veto_memo_path=_write_json(tmp_path / "memo.json", memo),
+        recorded_at_utc="2026-11-27T23:10:00Z",
+    )
+    assert [r["entry"]["shadow_id"] for r in results if r["status"]=="appended"] == ["cn130_floor10_h20"]
+    assert results[-1]["reason"] == "veto_memo_source_unknown_at_decision:0"
