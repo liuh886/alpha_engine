@@ -17,6 +17,7 @@ import {
 import { navHorizonCoverage, navReturn, navSeriesForPeriod } from './nav-returns';
 import type { SecurityBar } from './security-evidence';
 import { navBetween, windowReturns } from './strategy-chart';
+import { effectivePerformanceDate } from './performanceBenchmarks';
 import type { ReportRow } from './types';
 
 /**
@@ -117,6 +118,7 @@ interface RankingRowBase {
 export interface StrategyRankingRow extends RankingRowBase {
   kind: 'strategy';
   modelVersionId: string;
+  provisionalDates?: string[];
 }
 
 export interface IndexRankingRow extends RankingRowBase {
@@ -446,6 +448,8 @@ export function strategyRowsFromNav(
     id: run.modelVersionId,
     kind: 'strategy',
     modelVersionId: run.modelVersionId,
+    provisionalDates: rows.filter(r => r && (r.provisional_mtm || r.settlement_status === 'provisional_mtm'))
+      .map(effectivePerformanceDate),
     title: run.title,
     market: marketOf(run),
     benchmark: run.benchmark,

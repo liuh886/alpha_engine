@@ -617,3 +617,12 @@ describe('formatting', () => {
     expect(formatDate(null)).toBe('—');
   });
 });
+
+it('carries provisional settlement dates to the comparison panel', () => {
+  const [row] = strategyRowsFromNav(run(), [
+    { date: '2026-10-01', account: 100 },
+    { date: '2026-10-03', holding_end_date: '2026-10-06', account: 104, provisional_mtm: true },
+    { date: '2026-10-07', account: 103, settlement_status: 'provisional_mtm' },
+  ]);
+  expect(row.provisionalDates).toEqual(['2026-10-06', '2026-10-07']);
+});

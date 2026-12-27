@@ -40,7 +40,7 @@ function Layout(props: ReturnType<typeof useAppBootstrap>) {
     <Sidebar />
     <div className="research-workspace">
       <header className="research-topbar">
-        <div className="min-w-0"><p className="research-topbar-eyebrow">Alpha Engine / Research only</p><p className="research-app-title truncate">{title}</p></div>
+        <div className="min-w-0"><p className="research-topbar-eyebrow"><span className="max-[460px]:hidden">Alpha Engine / </span>Research only</p><p className="research-app-title truncate">{title}</p></div>
         <div className="research-topbar-actions">
           <SymbolQuickJump />
           <MobileNavigation />

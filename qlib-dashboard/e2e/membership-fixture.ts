@@ -11,9 +11,14 @@ export interface MembershipFixture {
  * account script plus a deterministic access-policy reader. Tests that need
  * current operations layer their own runtime fixture on top.
  */
-export async function installMembershipFixture(page: Page, initial: MembershipFixture): Promise<void> {
-  await page.route('**/admin/shared/account-shell.js*', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
-  await page.addInitScript((snapshot) => {
+export async function installMembershipFixture(
+  page: Page, initial: MembershipFixture, options: { ownerOnlyStrategies?: boolean } = {},
+): Promise<void> {
+  // Keep both account assets offline in the static fixture, including the preloaded stylesheet.
+  await page.route(/\/admin\/shared\/account-shell\.(?:js|css)(?:\?.*)?$/, route => route.fulfill({
+    status: 200, contentType: new URL(route.request().url()).pathname.endsWith('.js') ? 'application/javascript' : 'text/css', body: '',
+  }));
+  await page.addInitScript(({ snapshot, ownerOnlyStrategies }) => {
     let current = snapshot;
     const listeners = new Set<(value: MembershipFixture) => void>();
     const policies = [
@@ -23,6 +28,9 @@ export async function installMembershipFixture(page: Page, initial: MembershipFi
       { product_code: 'alpha_engine', resource_type: 'strategy', resource_id: 'cn_x', required_tier: 'public', updated_at: '2026-08-12T00:00:00Z' },
       { product_code: 'alpha_engine', resource_type: 'strategy', resource_id: 'byd', required_tier: 'public', updated_at: '2026-08-12T00:00:00Z' },
     ];
+    if (ownerOnlyStrategies) {
+      for (const policy of policies) if (policy.resource_type === 'strategy') policy.required_tier = 'owner';
+    }
     (window as any).HaoAccount = {
       getState: () => current,
       open: () => undefined,
@@ -56,5 +64,5 @@ export async function installMembershipFixture(page: Page, initial: MembershipFi
       current = next;
       listeners.forEach((listener) => listener(current));
     };
-  }, initial);
+  }, { snapshot: initial, ownerOnlyStrategies: options.ownerOnlyStrategies });
 }

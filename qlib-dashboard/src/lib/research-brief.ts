@@ -103,6 +103,7 @@ export function summarizeBrief(entries: BriefEntry[], loading: boolean, accessPe
 export function briefHeadline(summary: BriefSummary, entryCount: number): string {
   if (summary.busy) return 'Reading current observations…';
   if (!entryCount) return 'No formal strategies are available yet.';
+  if (summary.access === entryCount) return 'Historical results are visible. Current observations require access.';
   if (summary.noNewChanges) return 'No new model changes since the last verified read.';
   const parts = [`${summary.changed} changed`, `${summary.attention} need attention`];
   if (summary.retained) parts.push(`${summary.retained} retained`);
