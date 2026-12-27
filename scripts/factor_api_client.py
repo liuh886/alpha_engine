@@ -1,4 +1,4 @@
-"""CLI wrapper around the stdlib FactorApiClient; token comes from FACTOR_API_TOKEN."""
+"""CLI wrapper around the stdlib FactorApiClient; read a bearer token from the environment or a private file."""
 
 from __future__ import annotations
 
@@ -18,7 +18,11 @@ from src.factor_api.client import FactorApiClient, FactorApiError  # noqa: E402
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://127.0.0.1:8765")
-    parser.add_argument("--token-env", default="FACTOR_API_TOKEN")
+    credentials = parser.add_mutually_exclusive_group()
+    credentials.add_argument("--token-env", default="FACTOR_API_TOKEN")
+    credentials.add_argument(
+        "--token-file", type=Path, help="Private UTF-8 file containing one bearer token"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list")
     latest = sub.add_parser("latest")
@@ -41,11 +45,20 @@ def main() -> int:
     history.add_argument("--limit", type=int, default=None)
     history.add_argument("--offset", type=int, default=None)
     args = parser.parse_args()
-    token = os.getenv(args.token_env, "")
-    if not token:
-        print(f"missing token environment variable: {args.token_env}", file=sys.stderr)
-        return 2
-    client = FactorApiClient(args.base_url, token)
+    try:
+        token = (
+            args.token_file.read_text(encoding="utf-8-sig")
+            if args.token_file
+            else os.getenv(args.token_env, "")
+        ).strip()
+    except (OSError, UnicodeError):
+        parser.error("cannot read private token file")
+    if not token or not token.isascii() or not token.isprintable() or " " in token:
+        parser.error("supply one bearer token via --token-file or the token environment variable")
+    try:
+        client = FactorApiClient(args.base_url, token)
+    except ValueError as exc:
+        parser.error(str(exc))
     try:
         if args.command == "list":
             body = client.list_factors()

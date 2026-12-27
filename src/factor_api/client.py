@@ -22,6 +22,16 @@ class FactorApiClient:
         if not str(token).strip():
             raise ValueError("token is required")
         self.base_url = str(base_url).rstrip("/")
+        origin = urllib.parse.urlsplit(self.base_url)
+        loopback = origin.scheme == "http" and origin.hostname in {"localhost", "127.0.0.1", "::1"}
+        if (
+            not origin.hostname
+            or origin.username is not None
+            or origin.query
+            or origin.fragment
+            or (origin.scheme != "https" and not loopback)
+        ):
+            raise ValueError("use an HTTPS API base URL or HTTP on loopback")
         self._token = str(token)
         self.timeout = float(timeout)
 
@@ -36,9 +46,11 @@ class FactorApiClient:
             url += "?" + urllib.parse.urlencode(query)
         request = urllib.request.Request(
             url,
-            headers={"Authorization": f"Bearer {self._token}", "Accept": "application/json"},
+            headers={"User-Agent": "AlphaEngine-FactorResults/1.0", "Accept": "application/json"},
             method="GET",
         )
+        # A redirect must never forward the bearer credential.
+        request.add_unredirected_header("Authorization", f"Bearer {self._token}")
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 status = response.status
@@ -77,7 +89,9 @@ class FactorApiClient:
             params["symbol"] = symbol
         if allow_stale:
             params["allow_stale"] = "true"
-        return self._request(f"/v1/factors/{urllib.parse.quote(factor_id, safe='._-')}/latest", params)
+        return self._request(
+            f"/v1/factors/{urllib.parse.quote(factor_id, safe='._-')}/latest", params
+        )
 
     def snapshot(self, factor_id: str, snapshot_id: str) -> dict[str, Any]:
         return self._request(

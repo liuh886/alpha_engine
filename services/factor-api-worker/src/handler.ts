@@ -14,9 +14,9 @@
  * - `research_only: true`, `trade_ready: false` on every payload.
  */
 
-import allowlistRaw from "./config/publication_allowlist.json" with { type: "json" };
-import openapiRaw from "./config/openapi.json" with { type: "json" };
-import scheduleRaw from "./config/market_schedule.json" with { type: "json" };
+import allowlistRaw from "../../../configs/factor_api/publication_allowlist.json" with { type: "json" };
+import openapiRaw from "../../../docs/api/factor_results_api_v1.openapi.json" with { type: "json" };
+import scheduleRaw from "../../../configs/factor_api/market_schedule.json" with { type: "json" };
 import {
   API_VERSION,
   FactorContractError,
@@ -28,10 +28,9 @@ import {
   parseStrictJsonBytes,
   sha256Hex,
   validateAllowlist,
-  validateManifestIdentity,
+  validateSnapshotBindings,
   validatePointer,
   validateReceipt,
-  validateSnapshotPayload,
   type AllowlistDocument,
   type AllowlistEntry,
   type FactorRow,
@@ -430,39 +429,11 @@ async function readVerifiedSnapshot(
     throw err;
   }
 
-  let payload: SnapshotPayload;
-  let manifest: Record<string, unknown>;
   try {
-    payload = validateSnapshotPayload(payloadRaw);
-    manifest = validateManifestIdentity(
-      manifestRaw,
-      entry,
-      receipt.payload_sha256,
-      receipt.snapshot_id,
-    );
+    return validateSnapshotBindings(payloadRaw, manifestRaw, entry, receipt);
   } catch (err) {
-    throw new StoreIntegrityError(
-      err instanceof FactorContractError ? err.message : "snapshot contract invalid",
-    );
+    throw new StoreIntegrityError(err instanceof FactorContractError ? err.message : "snapshot contract invalid");
   }
-
-  if (
-    payload.factor_id !== receipt.factor_id ||
-    payload.factor_version !== receipt.factor_version ||
-    payload.pool !== receipt.pool ||
-    payload.market !== receipt.market ||
-    payload.as_of !== receipt.as_of
-  ) {
-    throw new StoreIntegrityError("payload identity differs from receipt");
-  }
-  if (
-    payload.evidence_status !== entry.evidence_status ||
-    payload.evidence_id !== entry.evidence_id ||
-    payload.unit !== entry.unit
-  ) {
-    throw new StoreIntegrityError("payload evidence identity differs from allowlist");
-  }
-  return { payload, manifest };
 }
 
 function rowForSymbol(payload: SnapshotPayload, symbol: string): FactorRow {

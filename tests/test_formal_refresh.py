@@ -813,12 +813,16 @@ def test_publish_initial_checkout_excludes_cacheable_market_evidence() -> None:
         "            data/research/model_runs\n"
         "            data/research/model_data_bundle_v1\n"
         "            scripts\n"
+        "            services/factor-api-worker\n"
         "            src\n"
     ) in checkout
     assert "fetch-depth: 0" not in checkout
     assert "lfs: true" not in checkout
     assert "filter:" not in checkout
     assert "data/research/market_evidence" not in checkout
+    assert "git sparse-checkout add services/factor-api-worker" not in publish
+    assert "--allowlist services/factor-api-worker/src/config" not in publish
+    assert "--allowlist configs/factor_api/publication_allowlist.json" in publish
 
 
 def test_publish_market_evidence_cache_is_exact_and_fallback_safe() -> None:

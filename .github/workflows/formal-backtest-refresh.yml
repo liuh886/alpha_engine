@@ -822,6 +822,7 @@ jobs:
             data/research/model_runs
             data/research/model_data_bundle_v1
             scripts
+            services/factor-api-worker
             src
           sparse-checkout-cone-mode: true
       - name: Resolve current Market Evidence tree
@@ -1574,9 +1575,7 @@ jobs:
             echo "::warning::Skipping Factor API v1 R2 publication: missing US_CUTOFF."
             exit 0
           fi
-          if [ ! -f services/factor-api-worker/scripts/publish-snapshots-to-r2.mjs ]; then
-            git sparse-checkout add services/factor-api-worker
-          fi
+          test -f services/factor-api-worker/scripts/publish-snapshots-to-r2.mjs
           test -f data/research/model_data_bundle_v1/model-data-bundle.json
           test -d data/research/market_evidence/us/symbols
           store_root="artifacts/factor_results"
@@ -1589,18 +1588,22 @@ jobs:
             --schedule configs/factor_api/market_schedule.json \
             --as-of "$US_CUTOFF" \
             --now "$GENERATED_AT" \
-            || build_rc=$?
+            > "$RUNNER_TEMP/factor-build.json" || build_rc=$?
           if [ "$build_rc" -ne 0 ]; then
             echo "::warning::build_factor_results_daily exited with status ${build_rc}; publishing any valid snapshots independently."
           fi
           pub_rc=0
           node services/factor-api-worker/scripts/publish-snapshots-to-r2.mjs \
             --store-root "$store_root" \
-            --allowlist services/factor-api-worker/src/config/publication_allowlist.json \
+            --allowlist configs/factor_api/publication_allowlist.json \
             --prefix "$FACTOR_API_STORE_PREFIX" \
             --bucket "$FACTOR_API_R2_BUCKET" \
-            --skip-if-missing-secrets \
-            || pub_rc=$?
+            --require-all \
+            > "$RUNNER_TEMP/factor-publish.json" || pub_rc=$?
+          # Keep per-snapshot identifiers and private receipts out of public job logs.
+          if [ "$pub_rc" -eq 0 ]; then
+            jq -e '.status == "ok" and (.results | length > 0)' "$RUNNER_TEMP/factor-publish.json" >/dev/null || pub_rc=1
+          fi
           if [ "$build_rc" -ne 0 ] || [ "$pub_rc" -ne 0 ]; then
             echo "::warning::Factor API v1 R2 publication completed with build_rc=${build_rc} pub_rc=${pub_rc} (publication_required=${PUBLICATION_REQUIRED})."
             exit 1

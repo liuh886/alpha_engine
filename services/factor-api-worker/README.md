@@ -7,7 +7,7 @@ Private, read-only **Cloudflare Worker + private R2** adapter for `alpha_engine`
 - `research_only: true`, `trade_ready: false` on every payload and response.
 - Parity target: [`src/factor_api/app.py`](../../src/factor_api/app.py), [`src/factor_api/contracts.py`](../../src/factor_api/contracts.py), [`src/factor_api/freshness.py`](../../src/factor_api/freshness.py), [`src/factor_api/store.py`](../../src/factor_api/store.py), and [`docs/api/factor_results_api_v1.openapi.json`](../../docs/api/factor_results_api_v1.openapi.json).
 
-> **Current account status (2026-12-26):** Cloudflare R2 **is enabled** and the private bucket `alpha-engine-factor-snapshots` (`Standard`, `r2.dev` disabled) **is created**. The Worker itself has **not** been deployed live yet — complete the initial deploy & snapshot upload steps below once authorized.
+> The service is live on its configured custom domain. The R2 bucket is private. Successful delivery of an unvalidated formula is evidence of transport integrity only.
 
 ---
 
@@ -76,28 +76,25 @@ The validator checks raw-byte SHA-256 digests without re-serializing (preventing
 
 ---
 
-## Activation Checklist (Status as of 2026-12-26)
+## Operations
 
-1. **[Done] Enable R2 in the Cloudflare Dashboard** — enabled on the account (public `r2.dev` remains disabled).
-2. **[Done] Create the private R2 bucket** — `alpha-engine-factor-snapshots` (`Standard` storage class, `r2.dev` disabled).
-3. **[Pending] Initial Worker deploy with required Bearer token secret** — because `wrangler.jsonc` sets `"secrets": { "required": ["FACTOR_API_TOKEN"] }`, `wrangler secret put` fails before the Worker exists. Use `--secrets-file` with a temporary **JSON** file outside the repo (JSON avoids dotenv `$VAR` expansion), and delete it immediately after deploy. Optionally uncomment `"routes"` in `wrangler.jsonc` first to attach `api-alpha.zhihaol.eu.org` (or keep it behind Cloudflare Access):
-   ```powershell
-   $tmpSecrets = Join-Path $env:TEMP ("factor-api-secrets-" + [guid]::NewGuid() + ".json")
-   try {
-     # Populate {"FACTOR_API_TOKEN":"<token>"} securely without echoing to shell history
-     $secure = Read-Host "FACTOR_API_TOKEN" -AsSecureString
-     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-     try {
-       $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
-       [IO.File]::WriteAllText($tmpSecrets, (@{ FACTOR_API_TOKEN = $plain } | ConvertTo-Json -Compress))
-       $plain = $null
-     } finally {
-       [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
-     }
-     wrangler deploy --secrets-file $tmpSecrets
-   } finally {
-     Remove-Item -Path $tmpSecrets -Force -ErrorAction SilentlyContinue
-   }
-   ```
-   After the Worker exists, subsequent token rotations can use `wrangler secret put FACTOR_API_TOKEN`. Never commit tokens or store them in `wrangler.jsonc`, `vars`, or shell arguments.
-4. **[Pending] Upload validated snapshot objects** in the exact order emitted by `scripts/validate-and-pack-snapshot.mjs` (payload → manifest → receipt → `snapshot_index` → `latest` pointer last).
+Keep the Worker secret in Cloudflare. The read client accepts a local file outside this repository with access limited to the operator. Never paste its contents into an argument, log, frontend, or Pages artifact.
+
+From the repository root, with the custom HTTPS origin in `$env:FACTOR_API_BASE_URL` and the **path** in `$env:FACTOR_TOKEN_FILE`, check authorization using
+
+```powershell
+python -m scripts.factor_api_client --base-url $env:FACTOR_API_BASE_URL --token-file $env:FACTOR_TOKEN_FILE list
+```
+
+The formal refresh workflow builds snapshots at the exact governed US cutoff. Its final step uses the existing scoped Cloudflare credentials. A failed factor leaves its previous pointer untouched. Other valid factors can still advance. Monitor the factor step separately from the formal model release.
+
+For an operator recovery, use a signed-in Wrangler session and the same validated store as the scheduled writer. Run only one publisher at a time. From the repository root run
+
+```powershell
+node services/factor-api-worker/scripts/publish-snapshots-to-r2.mjs --store-root artifacts/factor_results --require-all --dry-run
+node services/factor-api-worker/scripts/publish-snapshots-to-r2.mjs --store-root artifacts/factor_results --require-all --wrangler-login
+```
+
+The publisher verifies immutable content, reads each write back, reconciles the original receipt on retry and publishes the latest pointer last. A retry with matching content preserves the original publication time. Keep the bucket private and check an authenticated latest, history and immutable read after publication.
+
+The Worker imports the same allowlist and schedule under `configs/factor_api/` as the builder, and reads the schema from `docs/api/factor_results_api_v1.openapi.json`. Run tests and `wrangler deploy --dry-run` from the Worker directory before deploying a new bundle. Use `wrangler deploy --keep-vars` for an existing service. Verify the required secret binding and compare payloads against the source store after rollout.

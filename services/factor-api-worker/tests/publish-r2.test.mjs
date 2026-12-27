@@ -16,12 +16,10 @@ import {
 } from "../scripts/publish-snapshots-to-r2.mjs";
 
 const WORKER_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const ALLOWLIST_PATH = join(WORKER_ROOT, "src", "config", "publication_allowlist.json");
+const ALLOWLIST_PATH = resolve(WORKER_ROOT, "../../configs/factor_api/publication_allowlist.json");
 const ALLOWLIST = JSON.parse(readFileSync(ALLOWLIST_PATH, "utf-8"));
 const REPO_ROOT = resolve(WORKER_ROOT, "..", "..");
-const POOL_SPEC = JSON.parse(
-  JSON.stringify(readFileSync(join(REPO_ROOT, "configs/research_universes/us_selected_equities_v2.yaml"), "utf-8")),
-);
+const POOL_SPEC = readFileSync(join(REPO_ROOT, "configs/research_universes/us_selected_equities_v2.yaml"), "utf8");
 
 function parsePoolSymbols() {
   const symbols = [];
@@ -112,7 +110,11 @@ function seedSnapshot(storeRoot, entry, { asOf, revision = 1, computedAt = "2026
     revision,
     schema_version: "factor_result_manifest_v1",
     snapshot_id: snapshotId,
-    source: { kind: "synthetic_fixture", slice_id: "synthetic:test" },
+    source: { kind: "governed_research_slice", slice_id: "slice_fixture_in_memory" },
+    params: { field: "close" },
+    known_time: { as_of: asOf },
+    code: { generator_version: "fixture" },
+    environment: { runtime: "test" },
     trade_ready: false,
   };
   const manifestBytes = Buffer.from(JSON.stringify(manifest), "utf-8");
@@ -378,6 +380,65 @@ describe("publish-snapshots-to-r2", () => {
       assert.equal(res.results[0].status, "error");
       assert.match(res.results[0].error, /Immutable object conflict/);
       assert.equal(r2.calls.filter((c) => c.op === "put").length, 0);
+    } finally {
+      rmSync(storeRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("repairs a missing index from the original receipt, even after a rebuild", () => {
+    const storeRoot = mkdtempSync(join(tmpdir(), "pub-r2-interrupted-"));
+    try {
+      const entry = ALLOWLIST.entries[0];
+      const { snapshotId } = seedSnapshot(storeRoot, entry, { asOf: "2026-12-24" });
+      const r2 = createMemoryR2();
+      const options = { storeRoot, factorIds: [entry.factor_id], env: {}, wranglerLogin: true, r2Client: r2 };
+      assert.equal(publishSnapshotsToR2(options).status, "ok");
+      const index = `${DEFAULT_BUCKET}/${DEFAULT_PREFIX}/snapshot_index/${snapshotId}.json`;
+      const original = r2.objects.get(index);
+      r2.objects.delete(index);
+      seedSnapshot(storeRoot, entry, { asOf: "2026-12-24", computedAt: "2026-12-26T10:30:00Z" });
+      assert.equal(publishSnapshotsToR2(options).status, "ok");
+      assert.deepEqual(r2.objects.get(index), original);
+      r2.objects.set(index, Buffer.from("{}"));
+      assert.equal(publishSnapshotsToR2(options).status, "partial_or_failed");
+    } finally {
+      rmSync(storeRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to advance if a successful put cannot be verified", () => {
+    const storeRoot = mkdtempSync(join(tmpdir(), "pub-r2-readback-"));
+    try {
+      const entry = ALLOWLIST.entries[0];
+      seedSnapshot(storeRoot, entry, { asOf: "2026-12-24" });
+      const r2 = createMemoryR2();
+      const write = r2.putObject;
+      r2.putObject = (...args) => {
+        if (!args[1].includes("/manifests/")) write(...args);
+      };
+      const res = publishSnapshotsToR2({ storeRoot, factorIds: [entry.factor_id], env: fakeEnv, r2Client: r2 });
+      assert.equal(res.status, "partial_or_failed");
+      assert.match(res.results[0].error, /Missing or corrupt R2 object/);
+      assert.equal([...r2.objects.keys()].some(k => k.includes("/latest/")), false);
+    } finally {
+      rmSync(storeRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("does not advance when a previous receipt has lost its manifest", () => {
+    const storeRoot = mkdtempSync(join(tmpdir(), "pub-r2-lost-"));
+    try {
+      const entry = ALLOWLIST.entries[0];
+      const { manifestSha } = seedSnapshot(storeRoot, entry, { asOf: "2026-12-24" });
+      const r2 = createMemoryR2();
+      const publish = () => publishSnapshotsToR2({
+        storeRoot, env: fakeEnv, r2Client: r2, factorIds: [entry.factor_id],
+      });
+      assert.equal(publish().status, "ok");
+      assert.ok(r2.objects.delete(`${DEFAULT_BUCKET}/${DEFAULT_PREFIX}/manifests/sha256/${manifestSha}.json`));
+      r2.calls.length = 0;
+      assert.equal(publish().status, "partial_or_failed");
+      assert.ok(!r2.calls.some(call => call.op === "put" && call.key.includes("/latest/")));
     } finally {
       rmSync(storeRoot, { recursive: true, force: true });
     }
