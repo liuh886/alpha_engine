@@ -18,8 +18,9 @@ export function RdiHistoricalComparison({ rows, priceCutoff, horizon, onHorizonC
       <span className="text-xs text-muted-foreground">Inspect a trading-session horizon</span>
       <div role="group" aria-label="Historical comparison horizon" className="inline-flex rounded-lg border bg-card p-1">
         {rows.map(row => <button key={row.horizon_sessions} type="button" aria-pressed={horizon === row.horizon_sessions}
+          aria-label={`${row.horizon_sessions} trading sessions`}
           onClick={() => onHorizonChange(row.horizon_sessions)} className={'min-h-10 min-w-11 rounded-md px-3 text-sm font-medium ' + (horizon === row.horizon_sessions ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}>
-          {row.horizon_sessions}<span className="sr-only"> trading sessions</span>
+          {row.horizon_sessions}
         </button>)}
       </div>
     </div>
