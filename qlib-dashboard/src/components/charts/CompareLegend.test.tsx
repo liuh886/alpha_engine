@@ -46,10 +46,10 @@ describe('CompareLegend', () => {
     expect(list).toHaveTextContent('QQQ Rotation');
     expect(list).toHaveTextContent('MSFT');
     expect(list).toHaveTextContent('NVDA');
-    expect(screen.getByTestId('compare-legend-model:us:qqq_v1').querySelector('[aria-hidden="true"]'))
-      .toHaveStyle({ borderTop: '2px solid hsl(var(--chart-4))' });
-    expect(screen.getByTestId('compare-legend-instrument:us:NVDA').querySelector('[aria-hidden="true"]'))
-      .toHaveStyle({ borderTop: '2px dashed hsl(var(--entity-2))' });
+    expect(screen.getByTestId('compare-legend-model:us:qqq_v1').querySelector<HTMLElement>('[aria-hidden="true"]')?.style.borderTop)
+      .toBe('2px solid hsl(var(--chart-4))');
+    expect(screen.getByTestId('compare-legend-instrument:us:NVDA').querySelector<HTMLElement>('[aria-hidden="true"]')?.style.borderTop)
+      .toBe('2px dashed hsl(var(--entity-2))');
   });
 
   it('shows unavailable and loading states without plotting a fabricated series', () => {
@@ -58,8 +58,8 @@ describe('CompareLegend', () => {
       'Not plotted: No exact common dates with the other displayed series in this range.',
     );
     expect(screen.getByTestId('compare-loading-instrument:us:NVDA')).toHaveTextContent('Loading…');
-    expect(screen.getByTestId('compare-legend-instrument:us:MSFT').querySelector('[aria-hidden="true"]'))
-      .toHaveStyle({ borderTop: '2px dotted hsl(var(--muted-foreground))' });
+    expect(screen.getByTestId('compare-legend-instrument:us:MSFT').querySelector<HTMLElement>('[aria-hidden="true"]')?.style.borderTop)
+      .toBe('2px dotted hsl(var(--muted-foreground))');
   });
 
   it('removes an overlay by entity identity and never removes the base or baseline', () => {

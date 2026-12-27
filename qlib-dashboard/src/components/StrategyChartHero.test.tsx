@@ -428,8 +428,8 @@ describe('StrategyChartHero', () => {
     const legend = screen.getByTestId('compare-legend');
     const link = within(legend).getByRole('link', { name: 'US x1.3' });
     expect(link).toHaveAttribute('href', '/strategies/us_x1_3');
-    expect(screen.getByTestId('compare-legend-model:us:us_x1_3').querySelector('[aria-hidden="true"]'))
-      .toHaveStyle({ borderTop: '2px solid hsl(var(--chart-6))' });
+    expect(screen.getByTestId('compare-legend-model:us:us_x1_3').querySelector<HTMLElement>('[aria-hidden="true"]')?.style.borderTop)
+      .toBe('2px solid hsl(var(--chart-6))');
 
     const disclosure = screen.getByTestId('strategy-model-comparison-disclosure');
     expect(disclosure).toHaveTextContent('exact common window');

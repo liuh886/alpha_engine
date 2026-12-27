@@ -122,6 +122,7 @@ export function IndicatorControl({ options, selected, onToggle, marketLabel }: I
                         key={option.id}
                         type="button"
                         data-indicator-option={option.id}
+                        aria-label={[option.label, !option.available && 'Unavailable', groupLabel(option.group), option.reason].filter(Boolean).join(' ')}
                         aria-pressed={isOn}
                         aria-describedby={!option.available ? reasonId : undefined}
                         onClick={() => onToggle(option.id)}

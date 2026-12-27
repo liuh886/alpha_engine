@@ -265,3 +265,20 @@ test('handset Strategies brings the first ranking card forward with one sort row
   expect(chartBox!.y, 'chart-first hero reaches the plot within one handset screen').toBeLessThan(fold);
   expect(chartBox!.y, 'chart precedes the numeric tiles on a handset').toBeLessThan(tileBox!.y);
 });
+
+
+test('Today compares matching history across calendar horizons', async ({ page }) => {
+  await installMembershipFixture(page, { loading: false, isPro: false, user: null });
+  await page.goto('/#/app');
+  const panel = page.getByRole('region', { name: 'Performance vs benchmark' });
+  await expect(panel.getByRole('link')).toHaveCount(3);
+  for (const label of ['1 month', '1 year', '3 months']) {
+    const button = panel.getByRole('button', { name: label, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.locator('svg').first()).toBeVisible();
+    await expect(panel.locator('polyline').first()).toHaveAttribute('points', /^0,30 .*400,/);
+    await expect(panel).not.toContainText(/NaN|Infinity/);
+  }
+  expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
