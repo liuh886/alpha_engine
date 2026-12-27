@@ -1,0 +1,99 @@
+{
+  "schema_version": "research_protocol_v1",
+  "protocol_id": "us87_filing_changes_v1_20261227",
+  "preregistered_at_utc": "2026-12-27T08:23:11Z",
+  "research_only": true,
+  "trade_ready": false,
+  "hypothesis": "Within the fixed US87 pool, changes in profitability, internally funded balance sheets and disciplined asset growth anticipate next-open returns after controlling for size, momentum and sector. Financial-statement changes use comparable original filings available before the signal, not the latest restated historical series.",
+  "direction": "positive",
+  "candidate_factors": [
+    "us87.change_in_roa",
+    "us87.change_in_equity_share",
+    "us87.asset_discipline",
+    "us87.filing_composite"
+  ],
+  "screened_variants": [
+    "annualization*(current_net_income/current_assets-prior_net_income/prior_assets)",
+    "current_equity/current_assets-prior_equity/prior_assets",
+    "-log(current_assets/prior_assets)",
+    "mean_of_three_standardized_residuals"
+  ],
+  "transform": "Take signed average ranks then regress on frozen sector indicators, rank of current log assets and rank of 20-session close momentum at the signal. Standardize each residual by its population standard deviation. Equal-weight the three residuals. Require a common eligible cohort. No tuning or model selection.",
+  "label": {
+    "definition": "next_10_session_open_to_open_return",
+    "horizon_sessions": 10,
+    "entry_price": "t_plus_1_session_open",
+    "exit_price": "t_plus_11_session_open",
+    "purge_overlap_sessions": 10
+  },
+  "tradable_time": "next_open",
+  "costs": {
+    "base_cost_bps": 30,
+    "stress_multipliers": [
+      1,
+      2,
+      3
+    ],
+    "definition": "Round trip per unit of half-L1 turnover. Also stress full liquidation and re-entry each period."
+  },
+  "sample": {
+    "market": "us",
+    "pool_id": "us_selected_equities_v2",
+    "start": "2021-04-06",
+    "end": "2026-11-10",
+    "as_of_cutoff": "2026-11-10",
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "classification_note": "Previously used US87 development history. Warm up for 60 XNYS sessions then sample every ten sessions. No label or feature beyond the source cutoff. No access to the separate US87 momentum holdout.",
+    "survivorship_disclosure": "Static selected universe, frozen sector taxonomy, reconstructed availability and backfilled reports. No historical membership, market-cap or point-in-time certification."
+  },
+  "eligibility": {
+    "minimum_symbols": 45,
+    "report_rule": "USD only. Latest filing period with any statement field released strictly before the signal. Fiscal end at most 180 calendar days old. Select the original 10-Q or 10-K issued within 120 days of period end. Match exactly one prior-year original of the same type and fiscal quarter 340-390 days earlier. Require net income, assets and equity in the same document. Do not use amended or later re-reported prior periods. Annualization multiplier 4 for quarterly and 1 for FY. Require positive assets. Exclude incomplete or ambiguous comparisons and retain the names in the audit.",
+    "price_rule": "Use signal-day governed eligible observations with 21 consecutive valid closes and positive traded volume, all frozen inputs and sector. No future information at selection. Keep a per-symbol exclusion ledger. Exclude a whole comparison date if any eligible return or benchmark open is unavailable, never substitute names.",
+    "execution_rule": "Unverified exchange limit and suspension states prevent executable claims. Independently stress with the entire window excluded if an entry or exit gap in any selected basket reaches 4.8 percent in absolute terms or no positive session volume. Report affected dates without resizing."
+  },
+  "baselines": [
+    "equal_weight_pool_on_common_eligible_names",
+    "top_quintile_20_session_momentum",
+    "QQQ"
+  ],
+  "trial_family": "us87_filing_changes_v1",
+  "holding_period_sessions": 10,
+  "primary_metric": "rank_ic_and_net_top_quintile_excess",
+  "maximum_trials": 62,
+  "prior_trial_count": 58,
+  "statistics": {
+    "seed": 42,
+    "bootstrap_iterations": 5000,
+    "bootstrap_block_size": 5,
+    "maximum_fdr": 0.1,
+    "minimum_dsr": 0.95,
+    "minimum_windows": 60,
+    "minimum_stress_windows": 24,
+    "minimum_positive_years": 4,
+    "minimum_ic": 0,
+    "cap_outliers": [
+      0.025,
+      0.975
+    ],
+    "method": "One-sided centered moving block bootstrap. Include the 46 prior L1 attempts and 12 prior momentum budget slots as unit p-values. Excess DSR across 62 trials. Independently verify all ICs, gross, costs and return differences. Winsorize before re-ranking at the stated symmetric quantiles."
+  },
+  "elimination_rule": "Require at least 60 complete non-overlapping windows, lower 95% block-bootstrap Rank IC bound > 0, BH q < .10, excess DSR >= .95 and positive IC in >=4 calendar years including 2026. Require positive mean 2x net excess over EW and equivalently charged momentum, positive 2x full-turnover excess over EW on >=24 gap-screened dates and positive aggregate winsorized Rank IC. Reject on any missing diagnostic. Even a pass is retrospective only and requires independent prospective confirmation.",
+  "required_diagnostics": [
+    "rank_ic_by_year",
+    "bootstrap_rank_ic",
+    "bh_fdr",
+    "excess_dsr",
+    "turnover_and_costs",
+    "missing_and_execution_flags",
+    "benchmark_relative",
+    "independent_rank_and_return_check",
+    "winsorized_sensitivity"
+  ],
+  "source_config": "configs/data/formal_model_data_sources_v1.yaml",
+  "source_ids": [
+    "us_events"
+  ],
+  "taxonomy": "configs/research_classifications/us87_sector_industry_v1.yaml"
+}

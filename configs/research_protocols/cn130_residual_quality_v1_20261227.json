@@ -1,0 +1,104 @@
+{
+  "schema_version": "research_protocol_v1",
+  "protocol_id": "cn130_residual_quality_v1_20261227",
+  "preregistered_at_utc": "2026-12-27T03:24:26Z",
+  "research_only": true,
+  "trade_ready": false,
+  "hypothesis": "Within the static CN130 pool, quieter trading, short-term reversal and balance-sheet strength predict stronger next-open ten-session returns after controlling for sector, lagged book assets and prior momentum. Use the identical intersection for all six tests.",
+  "direction": "positive",
+  "candidate_factors": [
+    "cn130.low_wvma20",
+    "cn130.volume_contraction20",
+    "cn130.low_cord5",
+    "cn130.range_reversal5",
+    "cn130.equity_to_assets",
+    "cn130.residual_equal_weight"
+  ],
+  "screened_variants": [
+    "-qlib_alpha158.wvma20",
+    "-qlib_alpha158.vsumd20",
+    "-qlib_alpha158.cord5",
+    "-qlib_alpha158.rsv5",
+    "stockholders_equity/total_assets",
+    "mean_of_five_standardized_residuals"
+  ],
+  "transform": "Rank each signed input with average ties. OLS on sector indicators, ranks of log(book assets) and close[t]/close[t-20]-1. Standardize residuals with population variance. Composite uses equal weights, no refitting. Canonical Alpha158 IDs only. Ties break by ascending symbol.",
+  "label": {
+    "definition": "next_10_session_open_to_open_return",
+    "horizon_sessions": 10,
+    "entry_price": "t_plus_1_session_open",
+    "exit_price": "t_plus_11_session_open",
+    "purge_overlap_sessions": 10
+  },
+  "tradable_time": "next_open",
+  "costs": {
+    "base_cost_bps": 40,
+    "stress_multipliers": [
+      1,
+      2,
+      3
+    ],
+    "definition": "Round trip per unit of half-L1 turnover. For independent stress also liquidate and re-enter every window at full round trip, including after any gap."
+  },
+  "sample": {
+    "market": "cn",
+    "pool_id": "cn_selected_equities_v3",
+    "start": "2021-04-06",
+    "end": "2026-11-27",
+    "as_of_cutoff": "2026-11-27",
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "classification_note": "All dates previously available for other CN130 research. No untouched or prospective claim. First 60 benchmark sessions warm up, then signal every 10 benchmark sessions. All labels must mature by the cutoff.",
+    "survivorship_disclosure": "Static selected universe, frozen sector taxonomy, reconstructed availability and backfilled reports. No historical membership, market-cap or point-in-time certification."
+  },
+  "eligibility": {
+    "minimum_symbols": 90,
+    "report_rule": "Use only the newest fiscal period released by signal date minus one calendar day, no older than 180 calendar days from fiscal period end. Both fields must be uniquely available in the same report, with positive assets. No fill, no fallback to earlier reports after a partial release.",
+    "price_rule": "Use signal-day governed eligible observations with 21 consecutive valid closes and positive traded volume, all frozen inputs and sector. No future information at selection. Keep a per-symbol exclusion ledger. Exclude a whole comparison date if any eligible return or benchmark open is unavailable, never substitute names.",
+    "execution_rule": "Unverified exchange limit and suspension states prevent executable claims. Independently stress with the entire window excluded if an entry or exit gap in any selected basket reaches 4.8 percent in absolute terms or no positive session volume. Report affected dates without resizing."
+  },
+  "baselines": [
+    "equal_weight_pool_on_common_eligible_names",
+    "top_quintile_20_session_momentum",
+    "000300"
+  ],
+  "trial_family": "cn130_residual_quality_v1",
+  "holding_period_sessions": 10,
+  "primary_metric": "rank_ic_and_net_top_quintile_excess",
+  "maximum_trials": 42,
+  "prior_trial_count": 36,
+  "statistics": {
+    "seed": 42,
+    "bootstrap_iterations": 5000,
+    "bootstrap_block_size": 5,
+    "maximum_fdr": 0.1,
+    "minimum_dsr": 0.95,
+    "minimum_windows": 60,
+    "minimum_stress_windows": 24,
+    "minimum_positive_years": 4,
+    "minimum_ic": 0,
+    "cap_outliers": [
+      0.025,
+      0.975
+    ],
+    "method": "Use one-sided centered moving-block bootstrap p-values and BH with 36 additional unit p-values for prior screens. Deflate top-minus-equal-weight net returns across 42 trials. Verify every rank correlation with a second implementation and run predeclared two-sided winsorization before reranking as a robustness check."
+  },
+  "elimination_rule": "Require at least 60 complete non-overlapping windows, lower 95% block-bootstrap Rank IC bound > 0, BH q < .10, excess DSR >= .95 and positive IC in >=4 calendar years including 2026. Require positive mean 2x net excess over EW and equivalently charged momentum, positive 2x full-turnover excess over EW on >=24 gap-screened dates and positive aggregate winsorized Rank IC. Reject on any missing diagnostic. Even a pass is retrospective only and requires independent prospective confirmation.",
+  "required_diagnostics": [
+    "rank_ic_by_year",
+    "bootstrap_rank_ic",
+    "bh_fdr",
+    "excess_dsr",
+    "turnover_and_costs",
+    "missing_and_execution_flags",
+    "benchmark_relative",
+    "independent_rank_and_return_check",
+    "winsorized_sensitivity"
+  ],
+  "source_config": "configs/data/formal_model_data_sources_v1.yaml",
+  "source_ids": [
+    "cn_alpha158",
+    "cn_events"
+  ],
+  "taxonomy": "configs/research_classifications/cn130_sector_industry_v1.yaml"
+}

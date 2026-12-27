@@ -36,11 +36,47 @@ strategy date. Exclude frozen traces from this comparison and retain them in
 Strategies. Keep the Research Lab as the only Racetrack renderer.
 
 Keep the US87 risk-adjusted momentum holdout sealed through 2027-02-26.
-Prioritize an independent CN130 test of residual Alpha158 information after
-size, sector and momentum controls. Freeze the label, costs, family size and
-out-of-sample split before examining returns. A descriptive snapshot may be
-current while its predictive value remains unknown. Only publish through the
-existing private allowlist after evidence review and explicit approval.
+The CN130 residual and US87 filing protocols use previously observed history.
+The two-market volatility study measures the ordering of future risk. It has
+no return target. None of these historical screens certifies an untouched
+sample or authorizes a publication. A fresh descriptive snapshot can still
+have unknown predictive value. Use the existing private allowlist and require
+evidence review and explicit approval for any change in status.
+
+### Reproduce a frozen research screen
+
+Read the existing private study receipt before launching any compute. Inspect
+the append-only trial registry under `artifacts/research_studies` and the
+protocol under `configs/research_protocols`. Do not re-run completed trials
+or change their thresholds. Only prepare a missing, approved private exchange
+from a clean checkout with the governed slices at the exact cutoff.
+
+```sh
+uv run python -m scripts.prepare_residual_study "$EXCHANGE" --approved-private-copy --study "$STUDY"
+```
+
+Use `cn130_residual_quality_v1_20261227` or `us87_filing_changes_v1_20261227`.
+Choose an empty exchange directory outside the checkout. Keep both printed
+digests on the operator machine. In a bounded Colab CPU session use
+`colab-operator` to upload only the two reviewed archives to `/content`.
+Pass the locally recorded digests to the worker.
+
+```sh
+colab exec -s "$SESSION" -f scripts/residual_study_worker.py --env AE_INPUT_SHA256="$INPUT_HASH" --env AE_RUNTIME_SHA256="$RUNTIME_HASH"
+```
+
+For the separate volatility replication, use verified per-market inputs
+as `us.zip` and `cn.zip` with the current pinned runtime. Set
+`AE_STUDY=volatility_transfer`, `AE_US_SHA256` and `AE_CN_SHA256` in place
+of `AE_INPUT_SHA256`. The worker writes `result.json` or `volatility.json`
+exclusively. On a connection loss check for the result before retrying.
+Compare remote and local digests, verify the protocol, cutoffs, complete
+variant set and flags, then record each outcome with
+`src.research.trial_registry.record_trial_attempt`. Keep inputs, ledgers,
+failed tests and reports in private storage. Release the session. Never
+copy these files to Pages or the public repository.
+
+### Operating boundary
 
 The product serves one operator in two complementary modes: governed local CLI
 research and this read-only four-strategy Console. The accepted
