@@ -308,6 +308,22 @@ test('Today compares the same closed month on every strategy and supports keyboa
   await expect(panel.locator('polyline').first()).toHaveAttribute('points', /^0,30 .*400,/);
 });
 
+test('Today recovers a dropped NAV connection once on the same strategy path', async ({ page }) => {
+  await installMembershipFixture(page, { loading: false, isPro: false, user: null }, { ownerOnlyStrategies: true });
+  const paths: string[] = [];
+  await page.route('**/formal-model-runs/us_ranker/**/nav.json*', async route => {
+    paths.push(route.request().url());
+    if (paths.length === 1) await route.abort('connectionreset');
+    else await route.continue();
+  });
+  await page.goto('/#/app');
+  const panel = page.getByRole('region', { name: 'Performance vs benchmark' });
+  await expect(panel.getByRole('link')).toHaveCount(3);
+  await expect(panel).not.toContainText('History unavailable');
+  expect(paths).toHaveLength(2);
+  expect(paths[1]).toBe(paths[0]);
+});
+
 test('Today discloses a missing active history without substituting the frozen strategy', async ({ page }) => {
   await installMembershipFixture(page, { loading: false, isPro: false, user: null }, { ownerOnlyStrategies: true });
   await page.route('**/formal-model-runs/us_ranker/**/nav.json*', route => route.fulfill({ status: 503, body: '' }));
