@@ -1,0 +1,95 @@
+{
+  "schema_version": "research_protocol_v1",
+  "protocol_id": "cross_sectional_delay_v1_20261228",
+  "preregistered_at_utc": "2026-12-27T18:21:15Z",
+  "research_only": true,
+  "trade_ready": false,
+  "hypothesis": "An expanding regression of three signal-time delay contributions predicts the next ten open-to-open sessions of relative returns in US87 and CN130 separately. Market information can diffuse through sector peers with different firm-level lags. Both market models must pass. The components are diagnostics and cannot replace the primary model.",
+  "direction": "positive",
+  "candidate_factors": [
+    "delay.market_lag",
+    "delay.other_firms_lag",
+    "delay.own_residual_lag",
+    "delay.expanding_ridge"
+  ],
+  "primary_model": "delay.expanding_ridge",
+  "trial_family": "cross_sectional_delay_v1",
+  "holding_period_sessions": 10,
+  "primary_metric": "mean_rank_ic_and_net_basket_excess_in_both_markets",
+  "screened_variants": [
+    "market component",
+    "sector peers excluding the focal stock",
+    "own stock minus those peers",
+    "fixed expanding ridge of the three residual ranks"
+  ],
+  "sample": {
+    "market": "us",
+    "pool_id": "us_selected_equities_v2",
+    "start": "2021-04-06",
+    "end": "2026-11-10",
+    "as_of_cutoff": "2026-11-10",
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "classification_note": "Fixed selected pool, reconstructed filings and static sectors. This study is a historical test only. The separate US momentum holdout stays locked.",
+    "archive_sha256": "15466c31bfb63fcb42bfe66f6ad282e90631be2320486193ce1672c3d8f8078e",
+    "minimum_symbols": 45,
+    "benchmark": "QQQ",
+    "base_cost_bps": 30
+  },
+  "replication": {
+    "market": "cn",
+    "pool_id": "cn_selected_equities_v3",
+    "start": "2021-04-06",
+    "end": "2026-11-27",
+    "as_of_cutoff": "2026-11-27",
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "archive_sha256": "ea8342c5378efb174a6c2df1eb47f30ca93a1088b11dd571ab9cf7066dc16fb1",
+    "minimum_symbols": 90,
+    "benchmark": "000300",
+    "base_cost_bps": 40
+  },
+  "label": {
+    "definition": "next_10_session_open_to_open_return",
+    "entry_price": "t_plus_1_session_open",
+    "exit_price": "t_plus_11_session_open",
+    "purge_overlap_sessions": 10
+  },
+  "tradable_time": "next_open",
+  "costs": {
+    "base_cost_bps": 30,
+    "stress_multipliers": [
+      1,
+      2,
+      3
+    ],
+    "definition": "Round trip applied to half-L1 turnover. Use 30 bps for US and 40 for CN, matching prior studies. Also charge full liquidation and re-entry every period at double cost."
+  },
+  "baselines": [
+    "equal_weight_pool_on_identical_names",
+    "cost_matched_20_day_momentum_top_quintile",
+    "local_reference"
+  ],
+  "eligibility": "Use exactly the two pinned governed cloud exchanges. Signal every ten sessions starting at index 60. Require 61 consecutive eligible finite positive closes with positive volume and at least two other qualifying names in the same sector. Use only prior disclosures, via the US matched original-filing or CN same-document balance-sheet rules of the input studies. Asset values are positive. Report all exclusions. Never replace an unavailable label. Drop that entire date from training and testing if a scheduled member lacks either opening price. Declare any incomplete or collinear cross-section.",
+  "transform": "On each date and for each security, let M denote the daily reference return, P the equal-weight peer return excluding itself, G=P-M and H=own-P. Regress own minus M on [1, contemporaneous M and G, lagged M, G, H] on 59 one-day pairs from the last 60 close returns. Reject rank deficiency. Each score is a lag coefficient times the corresponding last shock centered on the prior 59. Across eligible stocks, rank each component and residualize against sector indicators and ranks of log assets, trailing 20-session and five-session returns, using only information available by that close. Standardize by the population standard deviation. Report the same calculation with the component inputs winsorized at 2.5 and 97.5 percent.",
+  "training": "Separate expanding ridge in each market with no intercept or tuning. X contains the three standardized residuals. Standardize forward-return ranks per training date. Sum X'X/n and X'y/n over all complete, nonconstant training windows whose exit is strictly earlier than the signal date. Add I to the sum of moment matrices and solve. Fit winsorized stress independently. Warm up before 2023 and require at least 20 such prior windows. Freeze scores before looking at any test label. Evaluate only signals on or after 2023-01-01. Require at least 70 percent of all scheduled test windows to be complete.",
+  "prior_trial_count": 108,
+  "maximum_trials": 112,
+  "statistics": {
+    "seed": 42,
+    "bootstrap_iterations": 10000,
+    "bootstrap_block_size": 5,
+    "maximum_fdr": 0.1,
+    "minimum_dsr": 0.95,
+    "minimum_windows": 60,
+    "minimum_stress_windows": 24,
+    "minimum_positive_years": 4,
+    "minimum_ic": 0,
+    "cap_outliers": [
+      0.025,
+      0.975
+    ],
+    "method": "Count the prior 42 CN and 62 US directional trial slots plus four new tests in each market. Use the existing BH and DSR procedure with non-local slots conservatively set to p=1. Additionally require one-sided centered moving-block p times 112 below 0.05. This family count is scoped to those ledgers and cannot account for every historical idea."
+  },
+  "elimination_rule": "Require both primary ridge models to pass every gate. Require 60 complete windows and at least 70% coverage, lower 95% block IC bound above zero, positive mean IC in all four years, q below 0.10, Bonferroni p below 0.05, excess DSR at least 0.95, positive double-cost excess against both EW and momentum, positive winsorized IC and positive double-cost full-turnover EW excess over at least 24 dates where all baskets pass the existing opening-gap and volume stress. Reject any missing check, sign reversal, secondary substitution or data change. No factor reclassification or auto-promotion. This is not prospective alpha verification."
+}
