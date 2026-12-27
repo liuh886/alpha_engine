@@ -406,6 +406,47 @@ def _evaluate_single_factor(
     }
 
 
+def _directional_l1(results: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Keep unsigned associations visible, but screen the portfolio actually measured."""
+    ranked = []
+    survivors = []
+    rejected = {}
+    for name, row in results.items():
+        if row.get("valid") is not True:
+            rejected[name] = ["insufficient_observations"]
+            continue
+
+        def finite(key):
+            x = row.get(key)
+            return type(x) in (float, int) and math.isfinite(x)
+
+        if finite("ic_ir"):
+            ranked.append({"factor": name, **row})
+        checks = {
+            "positive_ic": finite("mean_rank_ic") and row["mean_rank_ic"] > 0,
+            "directional_icir": finite("ic_ir") and row["ic_ir"] >= 0.18,
+            "consistent_years": finite("total_folds") and finite("consistent_folds")
+            and max(3, row["total_folds"] - 1) <= row["consistent_folds"] <= row["total_folds"],
+            "positive_spread": finite("q5_minus_q1_ann") and row["q5_minus_q1_ann"] > 0,
+            "monotonicity": finite("quintile_mono") and row["quintile_mono"] > 0,
+            "net_excess": finite("top_k_ann_excess_net") and row["top_k_ann_excess_net"] > 0,
+        }
+        failures = [label for label, ok in checks.items() if not ok]
+        if failures:
+            rejected[name] = failures
+        else:
+            survivors.append({"factor": name, **row})
+    ranked.sort(key=lambda row: abs(row["ic_ir"]), reverse=True)
+    survivors.sort(key=lambda row: row["ic_ir"], reverse=True)
+    return {
+        "l1_direction": "high_score_long",
+        "l1_survivor_count": len(survivors),
+        "l1_survivors": survivors,
+        "l1_rejections": rejected,
+        "top_15_by_abs_icir": ranked[:15],
+    }
+
+
 def _select_orthogonal_factors(
     train_scores: list[tuple[str, float, float]],
     ranked_factors: dict[str, pd.DataFrame],
@@ -646,18 +687,6 @@ def run_track(
             fmat, fwd_open_ret, rebal_dates, top_k=top_k, cost_bps_one_way=cost_bps_one_way
         )
 
-    # Rank survivors: |ICIR| >= 0.18, consistent_folds >= 3 (out of 4-5)
-    ranked_list = sorted(
-        [(k, v) for k, v in factor_results.items() if v.get("valid")],
-        key=lambda kv: abs(kv[1]["ic_ir"]),
-        reverse=True,
-    )
-    survivors = [
-        {"factor": k, **v}
-        for k, v in ranked_list
-        if abs(v["ic_ir"]) >= 0.18 and v["consistent_folds"] >= max(3, v["total_folds"] - 1)
-    ]
-
     # Walk-Forward strictly OOS composite models (2023-2026)
     wf_oos = _run_walk_forward_oos_models(
         factors, fwd_open_ret, rebal_dates, top_k=top_k, cost_bps_one_way=cost_bps_one_way, horizon=horizon
@@ -678,9 +707,7 @@ def run_track(
         "execution_model": f"signal_close_t -> open_t+1_to_open_t+{horizon+1}, non_overlapping_{horizon}d, top_{top_k}, one_way_cost_{cost_bps_one_way}bps",
         "rebalance_periods": len(rebal_dates),
         "total_factors_tested": len(factors),
-        "l1_survivor_count": len(survivors),
-        "l1_survivors": survivors,
-        "top_15_by_abs_icir": [{"factor": k, **v} for k, v in ranked_list[:15]],
+        **_directional_l1(factor_results),
         "walk_forward_oos_2023_2026": wf_oos,
         "elapsed_seconds": elapsed,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -721,8 +748,8 @@ def main() -> None:
             stream.write(raw)
         sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
         print(f"=== {data['track']} (elapsed={data['elapsed_seconds']}s, sha={sha}) ===")
-        print(f"Tested {data['total_factors_tested']} factors across {data['rebalance_periods']} non-overlapping 10d periods -> {data['l1_survivor_count']} L1 survivors")
-        print("Top 8 factors by |ICIR|:")
+        print(f"Tested {data['total_factors_tested']} factors across {data['rebalance_periods']} non-overlapping 10d periods -> {data['l1_survivor_count']} directional L1 screens passed (research only)")
+        print("Top 8 associations by |ICIR| (diagnostic only):")
         for row in data["top_15_by_abs_icir"][:8]:
             print(
                 f"  {row['factor']:26s} | IC={row['mean_rank_ic']:+.4f} | ICIR={row['ic_ir']:+.3f} "

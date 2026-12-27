@@ -12,6 +12,7 @@ from src.research.factor_validation import (
 from scripts.run_cn130_l2_arena import _run_sim
 from scripts.run_us87_l2_arena import _run_variant
 from scripts.run_dual_track_alpha_screen import (
+    _directional_l1,
     _evaluate_single_factor,
     _run_walk_forward_oos_models,
 )
@@ -91,3 +92,27 @@ def test_both_arenas_record_missing_winner_and_do_not_select_runner_up():
         rebal_dates=days,
     )
     assert cn["incomplete_labels"] == missing and cn["n_periods"] == 6
+
+
+
+@pytest.mark.parametrize("overrides", [
+    {"ic_ir": -0.25, "mean_rank_ic": -0.04, "q5_minus_q1_ann": -0.26,
+     "quintile_mono": -1.0, "top_k_ann_excess_net": -0.18},
+    {"ic_ir": -0.25}, {"mean_rank_ic": -0.01}, {"consistent_folds": 2},
+    {"top_k_ann_excess_net": 0.0}, {"top_k_ann_excess_net": np.nan},
+    {"quintile_mono": -1.0}, {"q5_minus_q1_ann": -0.1},
+    {"valid": False},
+])
+def test_l1_retains_signed_diagnostics_but_never_promotes_reversed_or_unprofitable_results(overrides):
+    good = dict(valid=True, ic_ir=0.20, mean_rank_ic=0.03, consistent_folds=4, total_folds=5,
+                top_k_ann_excess_net=0.05, quintile_mono=0.8, q5_minus_q1_ann=0.03)
+    other = dict(good, **overrides)
+    rows = _directional_l1({"example": good, "blocked": other, "incomplete": {"valid": True}})
+    assert rows["l1_survivors"] == [{"factor": "example", **good}]
+    assert rows["l1_survivor_count"] == 1
+    assert rows["l1_direction"] == "high_score_long"
+    assert rows["l1_rejections"]["incomplete"]
+    assert rows["l1_rejections"]["blocked"]
+    if other["valid"]:
+        assert next(row for row in rows["top_15_by_abs_icir"] if row["factor"] == "blocked")["ic_ir"] == other["ic_ir"]
+    assert "factor" not in other
