@@ -29,6 +29,7 @@ import yaml
 from sklearn.linear_model import Ridge
 
 from src.data.research_slice import DataSliceRequest, get_research_data_slice
+from src.research.factor_validation import complete_forward_returns, matured_training_dates
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "artifacts" / "research_studies" / "dual_track_alpha_l1_20261216"
@@ -159,7 +160,7 @@ def _compute_us_pit_fundamentals(
 ) -> dict[str, pd.DataFrame]:
     """Build strict Point-in-Time (available_at <= trade_date) US fundamental factors."""
     if not events_path.is_file():
-        return {}
+        raise FileNotFoundError("Required US fundamental events unavailable")
 
     sym_set = set(symbols)
     rows = []
@@ -297,16 +298,16 @@ def _evaluate_single_factor(
     prev_holdings: set[str] = set()
     cost_rate = cost_bps_one_way / 10000.0
 
+    missing: dict[str, list[str]] = {}
     for d in rebal_dates:
-        if d not in factor_mat.index or d not in fwd_open_ret.index:
+        if d not in factor_mat.index:
             continue
-        f = factor_mat.loc[d].dropna()
-        r = fwd_open_ret.loc[d].dropna()
-        common = f.index.intersection(r.index)
-        if len(common) < max(20, top_k * 2):
+        fv = factor_mat.loc[d].dropna()
+        if len(fv) < max(20, top_k * 2):
             continue
-        fv = f.loc[common]
-        rv = r.loc[common]
+        rv = complete_forward_returns(fwd_open_ret, d, fv.index, missing)
+        if rv is None:
+            continue
         if fv.nunique() < 5:
             continue
         ic, _ = stats.spearmanr(fv, rv)
@@ -340,7 +341,7 @@ def _evaluate_single_factor(
         turnovers.append(to)
 
     if len(ics) < 20:
-        return {"valid": False, "n_periods": len(ics)}
+        return {"valid": False, "n_periods": len(ics), "incomplete_labels": missing}
 
     ic_series = pd.Series([x[1] for x in ics], index=[x[0] for x in ics])
     mean_ic = float(ic_series.mean())
@@ -385,6 +386,7 @@ def _evaluate_single_factor(
 
     return {
         "valid": True,
+        "incomplete_labels": missing,
         "n_periods": len(ics),
         "mean_rank_ic": round(mean_ic, 4),
         "ic_ir": round(icir, 4),
@@ -442,6 +444,8 @@ def _run_walk_forward_oos_models(
     top_k: int,
     cost_bps_one_way: float,
     oos_years: tuple[int, ...] = (2023, 2024, 2025, 2026),
+    *,
+    horizon: int = 10,
 ) -> dict[str, Any]:
     """Strictly Out-of-Sample Walk-Forward factor selection + Equal-Weight / IC-Weight / Ridge composites."""
     ranked = {name: _cross_sectional_rank_z(mat) for name, mat in factors.items()}
@@ -454,10 +458,9 @@ def _run_walk_forward_oos_models(
             if d not in mat.index or d not in fwd_open_ret.index:
                 continue
             f = mat.loc[d].dropna()
-            r = fwd_open_ret.loc[d].dropna()
-            common = f.index.intersection(r.index)
-            if len(common) >= 20 and f.loc[common].nunique() >= 5:
-                ic, _ = stats.spearmanr(f.loc[common], r.loc[common])
+            r = complete_forward_returns(fwd_open_ret, d, f.index)
+            if r is not None and len(f) >= 20 and f.nunique() >= 5:
+                ic, _ = stats.spearmanr(f, r)
                 if math.isfinite(ic):
                     ic_table.loc[d, name] = float(ic)
 
@@ -466,10 +469,16 @@ def _run_walk_forward_oos_models(
     prev_holdings: dict[str, set[str]] = {m: set() for m in model_names}
     fold_selections: dict[str, list[dict[str, Any]]] = {}
 
+    missing: dict[str, list[str]] = {}
+    purged: dict[str, list[str]] = {}
     for yr in oos_years:
-        train_dates = rebal_dates[rebal_dates.year < yr]
         test_dates = rebal_dates[rebal_dates.year == yr]
-        if len(train_dates) < 20 or len(test_dates) < 5:
+        if len(test_dates) < 5:
+            continue
+        past = rebal_dates[rebal_dates.year < yr]
+        train_dates = matured_training_dates(fwd_open_ret.index, past, test_dates[0], horizon)
+        purged[str(yr)] = past.difference(train_dates).strftime("%Y-%m-%d").tolist()
+        if len(train_dates) < 20:
             continue
 
         # 1. Rank factors strictly on train_dates (< yr)
@@ -499,11 +508,11 @@ def _run_walk_forward_oos_models(
         # 2. Fit Ridge strictly on train_dates (< yr)
         X_train_rows, y_train_rows = [], []
         for d in train_dates:
-            r = fwd_open_ret.loc[d].dropna()
-            r_rank = (r.rank(pct=True) - 0.5) * 2.0
-            df_d = pd.DataFrame({n: ranked[n].loc[d] * sign for n, _, sign in selected})
-            df_d["y"] = r_rank
-            df_d = df_d.dropna()
+            df_d = pd.DataFrame({n: ranked[n].loc[d] * sign for n, _, sign in selected}).dropna()
+            r = complete_forward_returns(fwd_open_ret, d, df_d.index)
+            if r is None:
+                continue
+            df_d["y"] = (r.rank(pct=True) - 0.5) * 2.0
             if len(df_d) >= 20:
                 X_train_rows.append(df_d[[n for n, _, _ in selected]].values)
                 y_train_rows.append(df_d["y"].values)
@@ -520,18 +529,15 @@ def _run_walk_forward_oos_models(
 
         # 3. Evaluate strictly OOS on test_dates (== yr)
         for d in test_dates:
-            r = fwd_open_ret.loc[d].dropna()
-            if len(r) < max(20, top_k * 2):
-                continue
             df_d = pd.DataFrame({n: ranked[n].loc[d] * sign for n, _, sign in selected})
             # Fill missing factor with neutral 0.0 only when at least half of selected factors exist
             valid_mask = df_d.notna().sum(axis=1) >= max(2, len(selected) // 2)
             df_d = df_d.loc[valid_mask].fillna(0.0)
-            common = df_d.index.intersection(r.index)
-            if len(common) < max(20, top_k * 2):
+            if len(df_d) < max(20, top_k * 2):
                 continue
-            df_d = df_d.loc[common]
-            rv = r.loc[common]
+            rv = complete_forward_returns(fwd_open_ret, d, df_d.index, missing)
+            if rv is None:
+                continue
             ew_ret = float(rv.mean())
 
             scores_by_model = {
@@ -588,7 +594,8 @@ def _run_walk_forward_oos_models(
             "by_year": by_year,
         }
 
-    return {"fold_selections": fold_selections, "oos_models": summaries}
+    return {"fold_selections": fold_selections, "oos_models": summaries,
+            "purged_signals": purged, "incomplete_labels": missing}
 
 
 def run_track(
@@ -621,6 +628,8 @@ def run_track(
         pit_factors = _compute_us_pit_fundamentals(
             pit_events_path, close_wide.index, list(close_wide.columns), close_wide
         )
+        if not pit_factors:
+            raise ValueError("No usable fundamental factors in the selected window")
         factors.update(pit_factors)
 
     # Executable 10-day forward return: signal at close[t], buy open[t+1], sell open[t+11]
@@ -651,7 +660,7 @@ def run_track(
 
     # Walk-Forward strictly OOS composite models (2023-2026)
     wf_oos = _run_walk_forward_oos_models(
-        factors, fwd_open_ret, rebal_dates, top_k=top_k, cost_bps_one_way=cost_bps_one_way
+        factors, fwd_open_ret, rebal_dates, top_k=top_k, cost_bps_one_way=cost_bps_one_way, horizon=horizon
     )
 
     elapsed = round(time.monotonic() - t0, 2)
@@ -665,6 +674,7 @@ def run_track(
         "data_hash": res.receipt["data_hash"],
         "slice_id": res.receipt["slice_id"],
         "source_manifest_hashes": res.receipt["source_manifest_hashes"],
+        "classification": "retrospective",
         "execution_model": f"signal_close_t -> open_t+1_to_open_t+{horizon+1}, non_overlapping_{horizon}d, top_{top_k}, one_way_cost_{cost_bps_one_way}bps",
         "rebalance_periods": len(rebal_dates),
         "total_factors_tested": len(factors),
@@ -682,6 +692,8 @@ def run_track(
 
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if any((OUT_DIR / f).exists() for f in ("track_a_us87_l1.json", "track_b_cn130_l1.json")):
+        raise FileExistsError("Preserve existing L1 receipts. Use an isolated study checkout.")
     us_res = run_track(
         track_name="track_a_us87_l1",
         market="us",
@@ -705,7 +717,8 @@ def main() -> None:
 
     for name, data in [("track_a_us87_l1.json", us_res), ("track_b_cn130_l1.json", cn_res)]:
         raw = json.dumps(data, sort_keys=True, indent=2)
-        (OUT_DIR / name).write_text(raw, encoding="utf-8")
+        with (OUT_DIR / name).open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(raw)
         sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
         print(f"=== {data['track']} (elapsed={data['elapsed_seconds']}s, sha={sha}) ===")
         print(f"Tested {data['total_factors_tested']} factors across {data['rebalance_periods']} non-overlapping 10d periods -> {data['l1_survivor_count']} L1 survivors")

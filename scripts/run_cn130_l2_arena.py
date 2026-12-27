@@ -26,6 +26,7 @@ import pandas as pd
 
 from scripts.run_dual_track_alpha_screen import _compute_ohlcv_factors, _load_pool_symbols
 from src.data.research_slice import DataSliceRequest, get_research_data_slice
+from src.research.factor_validation import complete_forward_returns
 from src.research.cn130_l2_selection import (
     build_latest_snapshot,
     filtered_eligible_symbols,
@@ -56,18 +57,17 @@ def _run_sim(
     last_rebalance_date: pd.Timestamp | None = None
     recs: list[tuple[pd.Timestamp, float, float, float, float]] = []
 
+    missing: dict[str, list[str]] = {}
     for d in rebal_dates:
-        if d not in score_mat.index or d not in fwd_open_ret.index:
+        if d not in score_mat.index:
             continue
         sc = score_mat.loc[d].dropna()
         dv = dollar_vol_20d.loc[d].dropna()
         iv = idiovol_20d.loc[d].dropna()
-        r = fwd_open_ret.loc[d].dropna()
-        common = sc.index.intersection(dv.index).intersection(r.index)
+        common = sc.index.intersection(dv.index)
         if len(common) < max(25, top_k * 2):
             continue
 
-        ew_ret = float(r.loc[common].mean())
         eligible = filtered_eligible_symbols(
             score=sc.loc[common],
             dollar_vol_20d=dv,
@@ -95,6 +95,10 @@ def _run_sim(
             b = float(breadth_ma60.loc[d]) if d in breadth_ma60.index and math.isfinite(breadth_ma60.loc[d]) else 0.5
             exp = 0.40 if b < 0.30 else 1.0
 
+        r = complete_forward_returns(fwd_open_ret, d, common, missing)
+        if r is None:
+            continue
+        ew_ret = float(r.mean())
         gross_stock = float(r.loc[selected].mean())
         to = 1.0 if not prev_holdings else len(set(selected) - set(prev_holdings)) / float(top_k)
         net = exp * gross_stock - (2.0 * cost_rate * to * exp)
@@ -102,6 +106,8 @@ def _run_sim(
         last_rebalance_date = d
         recs.append((d, net, ew_ret, to, exp))
 
+    if not recs:
+        raise ValueError(f"No complete CN130 windows. Missing labels: {missing}")
     periods_per_yr = 252.0 / 10.0
     idx = pd.DatetimeIndex([x[0] for x in recs])
     net_s = pd.Series([x[1] for x in recs], index=idx)
@@ -159,6 +165,7 @@ def _run_sim(
 
     metrics = {
         "n_periods": len(recs),
+        "incomplete_labels": missing,
         "start_date": str(idx[0].date()),
         "end_date": str(idx[-1].date()),
         "ann_net_ret": round(ann_net, 4),
@@ -175,6 +182,8 @@ def _run_sim(
 
 
 def main() -> None:
+    if OUT_PATH.exists():
+        raise FileExistsError("Preserve existing L2 receipt. Use an isolated study checkout.")
     t0 = time.monotonic()
     syms = _load_pool_symbols(ROOT / "configs/research_universes/cn_selected_equities_v3.yaml")
     cutoff = "2026-11-27"
@@ -300,8 +309,10 @@ def main() -> None:
         "research_only": True,
         "trade_ready": False,
     }
+    payload["classification"] = "retrospective"
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps(payload, sort_keys=True, indent=2), encoding="utf-8")
+    with OUT_PATH.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(payload, stream, sort_keys=True, indent=2, allow_nan=False)
     print(f"\nSaved -> {OUT_PATH} (verdict={payload['verdict']}, latest_top_10={payload['latest_top_10']})")
 
 
