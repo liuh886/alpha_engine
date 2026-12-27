@@ -394,6 +394,7 @@ jobs:
           tests/test_t47_drift_monitor.py
           tests/test_active_research_spec_validation.py
           tests/test_research_protocol_and_factor_validation.py
+          tests/test_forward_label_boundaries.py
           tests/test_residual_study_worker.py
           tests/test_volatility_transfer.py
           tests/test_l3_shadow_ledger.py
