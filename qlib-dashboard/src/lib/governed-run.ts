@@ -156,8 +156,8 @@ function assetRoot(): string {
   return `${base}data/formal-model-runs/`;
 }
 
-async function fetchText(path: string): Promise<string> {
-  const response = await fetch(`${assetRoot()}${path}`, { cache: 'no-cache' });
+async function fetchText(path: string, cache: RequestCache = 'no-cache'): Promise<string> {
+  const response = await fetch(`${assetRoot()}${path}`, { cache });
   if (!response.ok) throw new Error(`formal model-run asset request failed (${response.status}): ${path}`);
   return response.text();
 }
@@ -170,7 +170,14 @@ export function formalRunAssetPath(manifestPath: string, assetName: string): str
 
 /** Read one public formal-run asset by its already resolved relative path. */
 export async function fetchFormalAssetText(path: string): Promise<string> {
-  return fetchText(path);
+  try {
+    return await fetchText(path);
+  } catch (error) {
+    // A truncated body can reject even after HTTP 200. Retry that exact static
+    // asset once. HTTP errors, cancellation and invalid evidence stay terminal.
+    if (!(error instanceof TypeError)) throw error;
+    return fetchText(path, 'reload');
+  }
 }
 
 function parseCatalog(value: unknown): ModelRunCatalog {

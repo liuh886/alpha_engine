@@ -230,6 +230,40 @@ describe('loadFormalNav', () => {
     expect(fetcher.mock.calls[0][1]).toEqual({ cache: 'no-cache' });
   });
 
+  it.each(['connect', 'body'])('recovers one %s interruption with one shared, uncached NAV retry', async (stage) => {
+    const run = runFixture();
+    const text = JSON.stringify(projectionFixture(run));
+    const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => new Response(text));
+    fetcher.mockImplementationOnce(async () => {
+      if (stage === 'connect') throw new TypeError('connection closed');
+      const partial = new Response('');
+      vi.spyOn(partial, 'text').mockRejectedValueOnce(new TypeError('incomplete transfer'));
+      return partial;
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const [a, b] = await Promise.all([loadFormalNav(run), loadFormalNav(run)]);
+    expect(a).toBe(b);
+    expect(a.rows).toHaveLength(2);
+    expect(fetcher.mock.calls).toEqual([
+      ['/data/formal-model-runs/fixture/nav.json', { cache: 'no-cache' }],
+      ['/data/formal-model-runs/fixture/nav.json', { cache: 'reload' }],
+    ]);
+  });
+
+  it('stops after one transport retry and never retries malformed or cancelled reads', async () => {
+    const fetcher = vi.fn().mockRejectedValue(new TypeError('connection closed'));
+    vi.stubGlobal('fetch', fetcher);
+    const run = runFixture();
+    await expect(loadFormalNav(run)).rejects.toMatchObject({ reason: 'fetch_failed' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fetcher.mockResolvedValueOnce(new Response('{'));
+    await expect(loadFormalNav(run)).rejects.toMatchObject({ reason: 'parse_failed' });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    fetcher.mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'));
+    await expect(loadFormalNav(run)).rejects.toMatchObject({ reason: 'fetch_failed' });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
   it('fails closed when nav.json is absent without reading performance.json', async () => {
     const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => new Response('', { status: 404 }));
     vi.stubGlobal('fetch', fetcher);
