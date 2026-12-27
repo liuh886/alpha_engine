@@ -73,7 +73,7 @@ export function isValidIsoDate(value: string): boolean {
 }
 
 export function isoZ(ms: number): string {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+  return new Date(ms).toISOString().replace(/\.000Z$/, "Z");
 }
 
 export function loadMarketSchedule(input: unknown): MarketSchedule {

@@ -51,6 +51,7 @@ function toBytes(obj: unknown): Uint8Array {
 
 class MemoryR2Bucket implements R2ReadOnlyBucket {
   readonly objects = new Map<string, Uint8Array>();
+  readonly uploaded = new Map<string, Date>();
   readonly getCalls: string[] = [];
   readonly listCalls: string[] = [];
   readonly pageSize: number;
@@ -77,6 +78,7 @@ class MemoryR2Bucket implements R2ReadOnlyBucket {
     }
     return {
       size: data.byteLength,
+      uploaded: this.uploaded.get(key) ?? new Date(0),
       async arrayBuffer() {
         return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
       },
@@ -367,6 +369,58 @@ describe("Factor API v1 Cloudflare Worker", () => {
     );
     assert.equal(missingSym.status, 404);
     assertPrivateSecurityHeaders(missingSym);
+  });
+
+  it("never backdates a delayed R2 upload to the local build, even within one second", async () => {
+    const bucket = new MemoryR2Bucket();
+    const s = seedSnapshot(bucket, { asOf: "2026-12-21" });
+    const published = "2026-12-21T23:10:00.456Z";
+    bucket.uploaded.set(s.receiptKey, new Date(published));
+    bucket.uploaded.set(s.indexKey, new Date("2026-12-21T23:20:00Z"));
+    const query = `version=${VERSION}&pool=${POOL}`;
+    const history = `history?${query}&start=${s.asOf}&end=${s.asOf}&known_at=`;
+    const read = (path: string, now = "2026-12-21T23:35:00Z") => handleRequest(
+      makeRequest(`/v1/factors/${FACTOR_5D}/${path}`), makeEnv(bucket),
+      { nowMs: () => Date.parse(now), log: silentLog },
+    );
+    const before = "2026-12-21T23:10:00.455Z";
+    for (const result of [await read(history + before), await read(history + published, before)]) {
+      assert.equal(result.status, 200);
+      const body = await result.json() as any;
+      assert.equal(body.known_at, before);
+      assert.deepEqual(body.items, []);
+      assert.equal(body.pagination.total, 0);
+    }
+    const at = await read(history + published);
+    const items = (await at.json() as any).items;
+    assert.equal(items.length, 1);
+    assert.equal(items[0].known_at, published);
+    assert.equal(items[0].published_at, published);
+    for (const path of [`latest?${query}`, `snapshots/${s.snapshotId}`]) {
+      const result = await read(path);
+      assert.equal(result.status, 200);
+      assert.equal((await result.json() as any).published_at, published);
+      assert.equal((await read(path, before)).status, 503);
+    }
+  });
+
+  it("refuses conflicting index copies, malformed times and missing receipt timestamps", async () => {
+    const bucket = new MemoryR2Bucket();
+    const s = seedSnapshot(bucket, { asOf: "2026-12-21" });
+    const query = `version=${VERSION}&pool=${POOL}`;
+    const read = (path: string) => handleRequest(
+      makeRequest(`/v1/factors/${FACTOR_5D}/${path}`), makeEnv(bucket),
+      { nowMs: () => Date.parse("2026-12-21T23:35:00Z"), log: silentLog },
+    );
+    const changed = JSON.parse(new TextDecoder().decode(s.receiptBytes));
+    changed.published_at = "2026-12-21T22:00:00Z";
+    bucket.seed(s.indexKey, changed);
+    assert.equal((await read(`snapshots/${s.snapshotId}`)).status, 503);
+    bucket.seed(s.receiptKey, changed);
+    assert.equal((await read(`latest?${query}`)).status, 503);
+    bucket.seed(s.receiptKey, s.receiptBytes);
+    bucket.uploaded.set(s.receiptKey, new Date(NaN));
+    assert.equal((await read(`history?${query}&start=${s.asOf}&end=${s.asOf}`)).status, 503);
   });
 
   it("enforces fail-closed auth: 401 on missing/wrong token, 503 when secret unset", async () => {

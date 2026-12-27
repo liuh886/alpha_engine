@@ -63,6 +63,7 @@ const TOKEN_QUERY_KEYS = new Set([
 
 export interface R2ObjectLike {
   readonly size: number;
+  readonly uploaded: Date;
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
@@ -365,7 +366,7 @@ function buildKey(prefix: string, parts: ReadonlyArray<string>): string {
   return `${prefix}/${parts.join("/")}`;
 }
 
-async function readR2Bytes(bucket: R2ReadOnlyBucket, key: string): Promise<Uint8Array> {
+async function readR2Bytes(bucket: R2ReadOnlyBucket, key: string) {
   const object = await bucket.get(key);
   if (object === null) {
     throw new StoreNotFoundError(`missing object: ${key}`);
@@ -377,11 +378,37 @@ async function readR2Bytes(bucket: R2ReadOnlyBucket, key: string): Promise<Uint8
   if (buffer.byteLength > MAX_SNAPSHOT_BYTES) {
     throw new StoreIntegrityError("stored object exceeds maximum allowed size");
   }
-  return new Uint8Array(buffer);
+  return { bytes: new Uint8Array(buffer), uploaded: object.uploaded };
+}
+
+// Only the canonical receipt makes a release discoverable by history. A local
+// build can precede R2 publication by hours. Repaired indexes and later pointer
+// writes must neither backdate that release nor move its first known time.
+async function readPublication(
+  bucket: R2ReadOnlyBucket, key: string, indexed?: SnapshotReceipt,
+): Promise<SnapshotReceipt> {
+  const { bytes, uploaded } = await readR2Bytes(bucket, key);
+  const receipt = validateReceipt(parseStrictJsonBytes(bytes));
+  if (indexed && JSON.stringify(receipt) !== JSON.stringify(indexed)) {
+    throw new StoreIntegrityError("snapshot index and canonical receipt disagree");
+  }
+  const uploadedMs = uploaded?.getTime();
+  const availableMs = parseUtcMs(receipt.available_at);
+  const computedMs = parseUtcMs(receipt.computed_at);
+  const declaredMs = parseUtcMs(receipt.published_at);
+  if (!Number.isFinite(uploadedMs) || computedMs < availableMs || declaredMs < computedMs) {
+    throw new StoreIntegrityError("receipt publication chronology is invalid");
+  }
+  const publishedMs = Math.max(declaredMs, uploadedMs);
+  return {
+    ...receipt,
+    published_at: isoZ(publishedMs),
+    known_at: isoZ(Math.max(publishedMs, parseUtcMs(receipt.known_at))),
+  };
 }
 
 async function readR2Json(bucket: R2ReadOnlyBucket, key: string): Promise<unknown> {
-  const bytes = await readR2Bytes(bucket, key);
+  const { bytes } = await readR2Bytes(bucket, key);
   try {
     return parseStrictJsonBytes(bytes);
   } catch {
@@ -394,7 +421,7 @@ async function readR2JsonVerified(
   key: string,
   expectedSha256: string,
 ): Promise<unknown> {
-  const bytes = await readR2Bytes(bucket, key);
+  const { bytes } = await readR2Bytes(bucket, key);
   const actualSha = await sha256Hex(bytes);
   if (actualSha !== expectedSha256) {
     throw new StoreIntegrityError("stored object digest mismatch");
@@ -677,7 +704,8 @@ export async function handleRequest(
       ]);
       let receipt: SnapshotReceipt;
       try {
-        receipt = validateReceipt(await readR2Json(bucket, receiptKey));
+        receipt = await readPublication(bucket, receiptKey);
+        if (parseUtcMs(receipt.known_at) > nowMs) throw new StoreIntegrityError("unreleased pointer target");
       } catch (err) {
         if (err instanceof StoreNotFoundError) {
           throw new ApiError(503, "integrity_error", "latest pointer target is missing; no data returned");
@@ -765,6 +793,15 @@ export async function handleRequest(
       if (!entry) {
         throw new ApiError(404, "not_found", "snapshot is not in the publication allowlist");
       }
+      const canonical = buildKey(storePrefix, [
+        "snapshots", factorId, receipt.factor_version, receipt.pool, `${snapshotId}.json`,
+      ]);
+      try {
+        receipt = await readPublication(bucket, canonical, receipt);
+        if (parseUtcMs(receipt.known_at) > nowMs) throw new StoreIntegrityError("unreleased snapshot");
+      } catch {
+        throw new ApiError(503, "integrity_error", "cannot verify snapshot publication");
+      }
       const verified = await readVerifiedSnapshot(bucket, storePrefix, receipt, entry);
       responseStatus = 200;
       return jsonResponse(
@@ -811,7 +848,7 @@ export async function handleRequest(
       let knownAtMs = nowMs;
       if (knownAtRaw !== undefined) {
         try {
-          knownAtMs = parseUtcMs(knownAtRaw);
+          knownAtMs = Math.min(nowMs, parseUtcMs(knownAtRaw));
         } catch {
           throw new ApiError(
             422,
@@ -831,29 +868,22 @@ export async function handleRequest(
       for (const key of keys) {
         let receipt: SnapshotReceipt;
         try {
-          receipt = validateReceipt(await readR2Json(bucket, key));
+          receipt = await readPublication(bucket, key);
         } catch {
           throw new StoreIntegrityError("invalid stored receipt");
         }
         if (
           receipt.factor_id !== factorId ||
           receipt.factor_version !== version ||
-          receipt.pool !== pool
+          receipt.pool !== pool ||
+          key !== buildKey(storePrefix, ["snapshots", factorId, version, pool, `${receipt.snapshot_id}.json`])
         ) {
           throw new StoreIntegrityError("receipt identity does not match storage path");
         }
         if (receipt.as_of < start || receipt.as_of > end) {
           continue;
         }
-        let publishedMs: number;
-        let receiptKnownMs: number;
-        try {
-          publishedMs = parseUtcMs(receipt.published_at);
-          receiptKnownMs = parseUtcMs(receipt.known_at);
-        } catch {
-          throw new StoreIntegrityError("receipt timestamp invalid");
-        }
-        if (publishedMs > knownAtMs || receiptKnownMs > knownAtMs) {
+        if (parseUtcMs(receipt.known_at) > knownAtMs) {
           continue;
         }
         matched.push(receipt);
