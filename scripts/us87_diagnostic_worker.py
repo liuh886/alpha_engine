@@ -55,7 +55,10 @@ def run():
 
     def panel(frame):
         return {
-            d: {s: float(x) if pd.notna(x) else None for s, x in frame.loc[d].items()}
+            d: {
+                s: float(x) if pd.notna(x) else None
+                for s, x in frame.loc[d].where(vol.loc[d].notna()).items()
+            }
             for d in labels
         }
 

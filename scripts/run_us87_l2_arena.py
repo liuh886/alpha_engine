@@ -42,6 +42,7 @@ from scripts.run_dual_track_alpha_screen import (
     _load_pool_symbols,
 )
 from src.data.research_slice import DataSliceRequest, get_research_data_slice
+from src.research.factor_validation import complete_forward_returns
 
 OUT_PATH = (
     ROOT
@@ -260,16 +261,16 @@ def _run_variant(
     ics: list[tuple[pd.Timestamp, float]] = []
     q_means: list[list[float]] = []
 
+    missing: dict[str, list[str]] = {}
     for d in rebal_dates:
-        if d not in score_mat.index or d not in fwd_open_ret.index:
+        if d not in score_mat.index:
             continue
         sc = score_mat.loc[d].dropna()
-        rv = fwd_open_ret.loc[d].dropna()
-        common = sc.index.intersection(rv.index)
-        if len(common) < max(20, top_k * 2):
+        if len(sc) < max(20, top_k * 2):
             continue
-        sc = sc.loc[common]
-        rv = rv.loc[common]
+        rv = complete_forward_returns(fwd_open_ret, d, sc.index, missing)
+        if rv is None:
+            continue
         if sc.nunique() < 5:
             continue
 
@@ -313,6 +314,8 @@ def _run_variant(
             }
         )
 
+    if not rows:
+        raise ValueError(f"No complete US87 windows. Missing labels: {missing}")
     trace = pd.DataFrame(rows).set_index("date")
     ic_s = pd.Series([x[1] for x in ics], index=pd.DatetimeIndex([x[0] for x in ics]))
     q_mono = float(stats.spearmanr(np.arange(5), np.mean(q_means, axis=0))[0]) if q_means else 0.0
@@ -325,6 +328,7 @@ def _run_variant(
         ic_s=ic_s,
         q_mono=q_mono,
     )
+    summary["incomplete_labels"] = missing
     return summary, trace
 
 
@@ -411,6 +415,8 @@ def _evaluate_us_x1_3_head_to_head(
 
 
 def main() -> None:
+    if OUT_PATH.exists():
+        raise FileExistsError("Preserve existing L2 receipt. Use an isolated study checkout.")
     t0 = time.monotonic()
     syms = _load_pool_symbols(POOL_YAML)
     req = DataSliceRequest(
@@ -608,9 +614,11 @@ def main() -> None:
         "trade_ready": False,
     }
 
+    payload["classification"] = "retrospective"
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    raw = json.dumps(payload, sort_keys=True, indent=2)
-    OUT_PATH.write_text(raw, encoding="utf-8")
+    raw = json.dumps(payload, sort_keys=True, indent=2, allow_nan=False)
+    with OUT_PATH.open("x", encoding="utf-8", newline="\n") as stream:
+        stream.write(raw)
     sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
 
     # Print crisp console summary

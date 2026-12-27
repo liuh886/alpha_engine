@@ -47,6 +47,38 @@ def _spearman(left: Mapping[str, float], right: Mapping[str, float]) -> float | 
     return float(np.corrcoef(x.to_numpy(), y.to_numpy())[0, 1])
 
 
+def complete_forward_returns(
+    frame: pd.DataFrame, day: pd.Timestamp, cohort: pd.Index,
+    missing: dict[str, list[str]] | None = None,
+) -> pd.Series | None:
+    """Settle the entire signal-time cohort, never resize it using future availability."""
+    if not cohort.is_unique or not frame.columns.is_unique or not frame.index.is_unique:
+        raise ValueError("Duplicate forward-return or cohort identity")
+    if cohort.empty:
+        return None
+    row = (frame.loc[day].reindex(cohort) if day in frame.index
+           else pd.Series(index=cohort, dtype=float))
+    valid = np.isfinite(row.to_numpy(dtype=float, na_value=np.nan))
+    if not valid.all():
+        if missing is not None:
+            missing[str(day.date())] = sorted(str(s) for s in cohort[~valid])
+        return None
+    return row
+
+
+def matured_training_dates(
+    calendar: pd.DatetimeIndex, signals: pd.DatetimeIndex, first_test: pd.Timestamp, horizon: int,
+) -> pd.DatetimeIndex:
+    """Signal t settles at open t+h+1. Purge label overlap at each fold boundary."""
+    if (horizon < 1 or not calendar.is_unique or not calendar.is_monotonic_increasing
+            or not signals.is_unique or first_test not in calendar):
+        raise ValueError("Invalid session calendar, fold or horizon")
+    positions = calendar.get_indexer(signals)
+    if (positions < 0).any():
+        raise ValueError("Unknown signal session")
+    return signals[positions + horizon + 1 < calendar.get_loc(first_test)]
+
+
 def _finite_pairs(
     factor_values: Mapping[str, Mapping[str, float | None]],
     forward_returns: Mapping[str, Mapping[str, float | None]],
@@ -64,10 +96,10 @@ def _finite_pairs(
             for symbol, value in (forward_returns[day] or {}).items()
             if value is not None and not isinstance(value, bool) and math.isfinite(float(value))
         }
-        common = sorted(set(factors) & set(returns))
-        if common:
+        if factors and factors.keys() <= returns.keys():
+            cohort = sorted(factors)
             aligned.append(
-                (str(day), {s: factors[s] for s in common}, {s: returns[s] for s in common})
+                (str(day), {s: factors[s] for s in cohort}, {s: returns[s] for s in cohort})
             )
     return aligned
 
@@ -121,7 +153,6 @@ def _top_portfolio(
     net: list[float] = []
     ew: list[float] = []
     turnover_values: list[float] = []
-    coverage: list[float] = []
     previous: dict[str, float] | None = None
     for day, factors, returns in aligned:
         symbols = sorted(factors)
@@ -142,7 +173,6 @@ def _top_portfolio(
         net.append(net_ret)
         ew.append(float(np.mean([returns[s] for s in symbols])))
         turnover_values.append(turnover)
-        coverage.append(len(factors) / max(1, len(factors)))
         previous = weights
     return {
         "dates": dates,
@@ -729,6 +759,7 @@ def evaluate_factor_validation(
         "mean_finite_ratio": _clean(sum(coverage_values) / len(coverage_values)) if coverage_values else None,
         "min_finite_ratio": _clean(min(coverage_values)) if coverage_values else None,
         "dates_with_sufficient_forward_returns": len(aligned),
+        "unscored_dates": sorted(set(factor_values) - {day for day, _, _ in aligned}),
         "mean_valid_names": _clean(float(np.mean([len(f) for _, f, _ in aligned]))) if aligned else None,
         "finite_forward_return_ratio": _clean(sum(finite_returns) / len(finite_returns)) if finite_returns else None,
     }
