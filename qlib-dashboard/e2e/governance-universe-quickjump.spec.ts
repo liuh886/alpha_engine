@@ -16,18 +16,40 @@ test('System Data Governance Inspector shows components, catalog-verified gap li
   const inspector = page.getByTestId('data-governance-inspector');
   await expect(inspector).toBeVisible();
   await expect(inspector.getByTestId('governance-overall-state')).toHaveText('Scoped blocked');
-  await expect(inspector.getByTestId('governance-components-kpi')).toHaveText('6/8');
-  await expect(inspector.getByTestId('governance-ready-profiles-kpi')).toHaveText('6');
-  await expect(inspector.getByTestId('governance-blocked-profiles-kpi')).toHaveText('2');
+  // Derive counts from the actual published rows so adding a profile cannot stale this test.
+  const health = await page.request.get('/data/strategy-operations/system-health.json');
+  expect(health.ok()).toBe(true);
+  const { model_data: data } = await health.json();
+  type Row = { status: string };
+  const count = (rows: Row[], status: string) => rows.filter(row => row.status === status).length;
+  const ready = count(data.profiles, 'ready');
+  const blocked = count(data.profiles, 'blocked');
+  expect(ready + blocked).toBe(data.profiles.length);
+  expect(ready).toBeGreaterThan(0);
+  expect(blocked).toBeGreaterThan(0);
+  await expect(inspector.getByTestId('governance-components-kpi'))
+    .toHaveText(`${count(data.components, 'ready')}/${data.components.length}`);
+  await expect(inspector.getByTestId('governance-ready-profiles-kpi')).toHaveText(String(ready));
+  await expect(inspector.getByTestId('governance-blocked-profiles-kpi')).toHaveText(String(blocked));
 
   // Missing symbols in published catalogs link directly to their market security pages.
-  const sbgsyLink = inspector.getByTestId('governance-symbol-link-us-SBGSY');
-  await expect(sbgsyLink).toBeVisible();
-  await expect(sbgsyLink).toHaveAttribute('href', '#/securities/us/SBGSY');
-
-  const cnMissingLink = inspector.getByTestId('governance-symbol-link-cn-301309');
-  await expect(cnMissingLink).toBeVisible();
-  await expect(cnMissingLink).toHaveAttribute('href', '#/securities/cn/301309');
+  for (const market of ['us', 'cn']) {
+    const catalog = await page.request.get(`/data/market-evidence/${market}/catalog.json`);
+    expect(catalog.ok()).toBe(true);
+    const known = new Set((await catalog.json()).symbols.map((row: { symbol: string }) => row.symbol));
+    const missing = data.components
+      .filter((row: { market: string }) => row.market === market)
+      .flatMap((row: { missing_symbols: string[] }) => row.missing_symbols);
+    for (const symbol of new Set<string>(missing)) {
+      if (known.has(symbol)) {
+        const link = inspector.getByTestId(`governance-symbol-link-${market}-${symbol}`).first();
+        await expect(link).toBeVisible();
+        await expect(link).toHaveAttribute('href', `#/securities/${market}/${encodeURIComponent(symbol)}`);
+      } else {
+        await expect(inspector.getByTestId(`governance-symbol-plain-${market}-${symbol}`).first()).toBeVisible();
+      }
+    }
+  }
 
   // Switch to Training profiles and verify us_selected_alpha158_v1 is honestly blocked.
   await inspector.getByTestId('governance-tab-profiles').click();
