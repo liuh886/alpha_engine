@@ -51,7 +51,7 @@ Hard boundaries:
 
 | Tool | Requirement | Authority |
 | --- | --- | --- |
-| Python | 3.12 (`.python-version`); `pyproject.toml` declares `>=3.10` | `.python-version`, `pyproject.toml:6` |
+| Python | 3.12 (`.python-version`); `pyproject.toml` declares `>=3.11.5` | `.python-version`, `pyproject.toml:6` |
 | uv | 0.12.7 in CI | `.github/actions/setup-python-uv/action.yml` |
 | Node | `^20.19.0 || ^22.13.0 || >=24`; Pages uses 24, refresh uses 22 | `qlib-dashboard/package.json` `engines`, `deploy-pages.yml:110-115`, `formal-backtest-refresh.yml:1032-1037` |
 | Dependencies | `uv.lock`, `qlib-dashboard/package-lock.json` | both files; do not regenerate to pass a gate |
