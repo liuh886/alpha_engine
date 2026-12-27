@@ -3,7 +3,7 @@ name = "alpha-engine"
 version = "2.5.0"
 description = "Artifact-first quantitative research engine for CN and US markets based on Microsoft Qlib."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11.5"
 dependencies = [
     "pyqlib>=0.9.0",
     "typing_extensions>=4.12.2",
@@ -45,9 +45,9 @@ dev = [
 
 [tool.uv]
 managed = true
-# GHSA-45c3-73f7-pv4m: the fixed upstream release requires Python >=3.11.
-# Python 3.10 remains compatible but cannot claim this advisory is remediated.
-constraint-dependencies = ["dnspython>=2.9.0; python_version >= '3.11'"]
+# The maintained local and CI interpreter is Python 3.12. Earlier 3.11
+# patch releases cannot resolve the same patched transitive dependencies.
+constraint-dependencies = ["dnspython>=2.9.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
@@ -62,7 +62,7 @@ build-backend = "hatchling.build"
 # ---------------------------------------------------------------------------
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 extend-exclude = ["notebooks", "scripts/archive", "src/research/archive"]
 
 [tool.ruff.lint]
@@ -82,7 +82,7 @@ known-first-party = ["src", "scripts", "tests"]
 # Mypy — ratcheted scope
 # ---------------------------------------------------------------------------
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true
