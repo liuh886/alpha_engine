@@ -1,0 +1,293 @@
+"""Pre-registered two-market delay study. All fitting and settlement run in Colab."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from hashlib import sha256
+from pathlib import Path
+from zipfile import ZipFile
+
+import numpy as np
+import pandas as pd
+
+from scripts.residual_study_worker import (
+    PROTOCOL_PINS,
+    checked,
+    evaluate,
+    filing_change,
+    load_asset,
+    neutral_components,
+    report_at,
+    reports_from,
+    screen,
+)
+from src.research.cloud_exchange import verify
+from src.research.research_protocol import protocol_sha256, validate_research_protocol
+
+PIN = "b6460ae916e42004524361310781a2911ac36cbc063af751b15ecf91952296ee"
+TEST_START = "2023-01-01"
+
+
+def peer_returns(returns, sectors):
+    """An equal-weight leave-one-out peer with at least two other eligible names."""
+    result = pd.DataFrame(np.nan, index=returns.index, columns=returns.columns)
+    for _, members in sectors.loc[returns.columns].groupby(sectors).groups.items():
+        if len(members) >= 3:
+            group = returns.loc[:, members]
+            result.loc[:, members] = group.rsub(group.sum(axis=1), axis=0) / (len(members) - 1)
+    return result
+
+
+def contributions(own, market, peer):
+    """Estimate lag coefficients on 59 ordered pairs and apply the final close shock."""
+    checked(own.shape == market.shape == peer.shape == (60,), "Expected 60 returns")
+    shocks = np.column_stack((market, peer - market, own - peer))
+    x = np.column_stack((np.ones(59), shocks[1:, :2], shocks[:-1]))
+    y = (own - market)[1:]
+    coef, _, rank, _ = np.linalg.lstsq(x, y, rcond=None)
+    if rank != x.shape[1]:
+        return None
+    return coef[-3:] * (shocks[-1] - shocks[:-1].mean(axis=0))
+
+
+class ExpandingRidge:
+    """Hold features pending until their exit open is strictly behind the decision."""
+
+    def __init__(self):
+        self.pending = {}
+        self.xx = np.eye(3)
+        self.xy = np.zeros(3)
+        self.n = 0
+        self.last_exit = None
+        self.excluded = {}
+
+    def mature(self, opens):
+        day = opens.index[-1]
+        for exit_day in sorted(list(self.pending)):
+            if exit_day >= day:
+                break
+            entry, names, x = self.pending.pop(exit_day)
+            pair = opens.loc[[entry, exit_day], names].to_numpy()
+            if not (np.isfinite(pair) & (pair > 0)).all():
+                self.excluded[exit_day] = "incomplete_label"
+                continue
+            y = pd.Series(pair[1] / pair[0] - 1).rank().to_numpy()
+            if y.std() <= 1e-10:
+                self.excluded[exit_day] = "constant_label"
+                continue
+            y = (y - y.mean()) / y.std()
+            self.xx += x.T @ x / len(y)
+            self.xy += x.T @ y / len(y)
+            self.n += 1
+            self.last_exit = exit_day
+
+    def queue(self, entry, exit_day, names, x):
+        checked(exit_day not in self.pending and entry < exit_day, "Invalid window")
+        self.pending[exit_day] = (entry, names, x.copy())
+
+    def predict(self, x):
+        checked(self.n >= 20, "Too few completed training windows")
+        weights = np.linalg.solve(self.xx, self.xy)
+        checked(np.isfinite(weights).all(), "Unusable ridge weights")
+        return x @ weights, weights
+
+
+def book_size(history, signal, market):
+    if market == "us":
+        prior = filing_change(history, signal)
+        return prior[0] if prior else np.nan
+    prior = report_at(history, signal)
+    return prior[1] if prior else np.nan
+
+
+class DelayForecast:
+    def __init__(self, sample, cfg):
+        self.sample = sample
+        self.columns = cfg["candidate_factors"]
+        self.caps = cfg["statistics"]["cap_outliers"]
+        self.models = [ExpandingRidge(), ExpandingRidge()]
+
+    def __call__(self, audit, closes, opens, volumes, ref, sectors, events):
+        d = closes.index[-1]
+        for model in self.models:
+            model.mature(opens)
+        model = self.models[0]
+        audit.update(training_windows=model.n, train_through=model.last_exit)
+        checked(model.last_exit is None or model.last_exit < d, "Immature training label")
+        history, volume = closes.tail(61), volumes.tail(61)
+        checked(len(history) == 61 and d < audit["entry"] < audit["exit"], "Invalid clock")
+        good = ((history > 0) & np.isfinite(history) & (volume > 0) & np.isfinite(volume)).all()
+        r = history.loc[:, good].pct_change(fill_method=None).iloc[1:]
+        m = ref.close.tail(61).pct_change(fill_method=None).iloc[1:].to_numpy()
+        checked(np.isfinite(m).all(), "Missing reference series")
+        peers = peer_returns(r, sectors)
+        names = peers.columns[peers.notna().all()]
+        raw = {}
+        for name in names:
+            z = contributions(r[name].to_numpy(), m, peers[name].to_numpy())
+            if z is not None:
+                raw[name] = z
+        features = pd.DataFrame.from_dict(raw, orient="index", columns=self.columns[:3])
+        available = pd.Series(
+            {
+                name: book_size(events.get(name, []), date.fromisoformat(d), self.sample["market"])
+                for name in features.index
+            },
+            dtype=float,
+        )
+        size = available[np.isfinite(available) & (available > 0)]
+        ids = size.index
+        audit.update(
+            n=len(ids),
+            missing={
+                "history": good.index[~good].tolist(),
+                "peers": r.columns.difference(names).tolist(),
+                "collinear": names.difference(features.index).tolist(),
+                "statement": features.index.difference(ids).tolist(),
+            },
+        )
+        if len(ids) < self.sample["minimum_symbols"]:
+            audit["blocked"] = "coverage"
+            return None
+        controls = pd.get_dummies(sectors.loc[ids], dtype=float)
+        controls["book_size"] = np.log(size).rank(pct=True)
+        for horizon in (5, 20):
+            returns = history.loc[d, ids] / history.iloc[-horizon - 1].loc[ids] - 1
+            controls[str(horizon)] = returns.rank(pct=True)
+        frame = features.loc[ids]
+        lo, hi = self.caps
+        clipped = frame.clip(frame.quantile(lo), frame.quantile(hi), axis=1)
+        try:
+            panels = [neutral_components(f, controls) for f in (frame, clipped)]
+        except ValueError as exc:
+            if str(exc) != "Degenerate residual factor":
+                raise
+            audit["blocked"] = "degenerate"
+            return None
+        for ridge, x in zip(self.models, panels):
+            ridge.queue(audit["entry"], audit["exit"], ids, x)
+        if d < TEST_START or model.n < 20:
+            audit["blocked"] = "warmup"
+            return None
+        outputs = []
+        for ridge, x in zip(self.models, panels):
+            predicted, weights = ridge.predict(x)
+            if not outputs:
+                audit["weights"] = weights.tolist()
+            if predicted.std() <= 1e-10:
+                audit["blocked"] = "constant_prediction"
+                return None
+            outputs.append(
+                pd.DataFrame(np.column_stack([x, predicted]), index=ids, columns=self.columns)
+            )
+        return outputs
+
+
+def study(path, sample, protocol):
+    checked(sha256(path.read_bytes()).hexdigest() == sample["archive_sha256"], "Exchange changed")
+    manifest = verify(path)
+    market = sample["market"]
+    checked(
+        manifest["market"] == market
+        and manifest["pool_id"] == sample["pool_id"]
+        and manifest["data_cutoff"] == sample["end"] == sample["as_of_cutoff"],
+        "Exchange identity",
+    )
+    with ZipFile(path) as archive:
+        source = "files/" + manifest["source_manifest_path"]
+        spec = json.loads(archive.read(source))
+        checked(spec["protocol_sha256"] == PROTOCOL_PINS[manifest["study_id"]], "Source protocol")
+
+        def read(role):
+            return pd.read_csv(
+                archive.open(source.rsplit("/", 1)[0] + "/" + role + ".csv"),
+                dtype={"symbol": str, "time": str},
+                float_precision="round_trip",
+            )
+
+        price = read("candidates")
+        ref = read("reference").set_index("time").sort_index()
+    dates = spec["sessions"]
+    checked(
+        dates == sorted(set(dates))
+        and dates[0] == sample["start"]
+        and dates[-1] == sample["end"]
+        and set(price.time) == set(dates)
+        and not price.duplicated(["time", "symbol"]).any()
+        and price.is_eligible.dtype.kind == "b"
+        and ref.is_eligible.dtype.kind == "b"
+        and set(ref.symbol) == {sample["benchmark"]}
+        and sample["benchmark"] not in spec["sectors"]
+        and (
+            (ref.close > 0) & np.isfinite(ref.close) & (ref.open > 0) & np.isfinite(ref.open)
+        ).all(),
+        "Invalid governed series",
+    )
+    asset = market + "_events"
+    with load_asset(asset, spec["assets"][asset]) as src:
+        events = reports_from(src, market)
+    cfg = dict(
+        protocol,
+        sample=sample,
+        costs={**protocol["costs"], "base_cost_bps": sample["base_cost_bps"]},
+        eligibility={"minimum_symbols": sample["minimum_symbols"]},
+    )
+    spec["protocol"] = cfg
+    predictor = DelayForecast(sample, cfg)
+    panels, labels, mom, bench, ledger, diagnostics = screen(
+        spec, price, ref, events, None, forecaster=predictor
+    )
+    checked(min(labels) >= TEST_START, "In-sample leakage")
+    scheduled = sum(d >= TEST_START for d in ledger)
+    coverage = len(labels) / scheduled
+    reports, family = evaluate(spec, panels, labels, mom, bench, diagnostics)
+    for result in reports.values():
+        result["bonferroni_p"] = min(1.0, result["p"] * cfg["maximum_trials"])
+        result["checks"]["bonferroni"] = result["bonferroni_p"] < 0.05
+        result["checks"]["coverage"] = coverage >= 0.70
+        result["screen_pass"] = all(result["checks"].values())
+    return dict(
+        market=market,
+        pool=sample["pool_id"],
+        cutoff=sample["end"],
+        archive_sha256=sample["archive_sha256"],
+        source_manifest_sha256=manifest["source_manifest_sha256"],
+        revision=manifest["repo_revision"],
+        scheduled=scheduled,
+        complete=len(labels),
+        training_exclusions=predictor.models[0].excluded,
+        ledger=ledger,
+        family=family,
+        results=reports,
+        diagnostics=diagnostics,
+        primary_pass=reports[cfg["primary_model"]]["screen_pass"],
+    )
+
+
+def run(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
+    frozen = validate_research_protocol(protocol)
+    checked(protocol_sha256(frozen) == PIN and set(inputs) == {"us", "cn"}, "Protocol mismatch")
+    checked(not target.exists(), "Verify the existing result first")
+    results = {}
+    for key in ("sample", "replication"):
+        sample = frozen[key]
+        market = sample["market"]
+        results[market] = study(inputs[market], sample, frozen)
+        print("Study complete", market, flush=True)
+    receipt = dict(
+        study_id=frozen["protocol_id"],
+        protocol_sha256=PIN,
+        classification="retrospective",
+        research_only=True,
+        trade_ready=False,
+        pit_certified=False,
+        independent_sample_verified=False,
+        auto_promotion_allowed=False,
+        historical_model_pass=all(m["primary_pass"] for m in results.values()),
+        results=results,
+        pandas=pd.__version__,
+        numpy=np.__version__,
+    )
+    with target.open("x", encoding="utf-8") as file:
+        json.dump(receipt, file, sort_keys=True, allow_nan=False)

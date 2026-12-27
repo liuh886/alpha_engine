@@ -212,13 +212,19 @@ def residuals(raw, sectors, assets, momentum):
     controls = pd.get_dummies(sectors, dtype=float)
     controls["book_size"] = np.log(assets).rank(pct=True)
     controls["prior_return"] = momentum.rank(pct=True)
+    e = neutral_components(raw, controls)
+    return pd.DataFrame(np.column_stack([e, e.mean(axis=1)]), index=raw.index)
+
+
+def neutral_components(raw, controls):
+    """Standardized cross-sectional rank residuals on signal-time controls."""
     x = controls.to_numpy()
     y = raw.rank(pct=True).to_numpy()
     e = y - x @ np.linalg.lstsq(x, y, rcond=None)[0]
     checked((e.std(axis=0) > 1e-10).all(), "Degenerate residual factor")
     e = e / e.std(axis=0)
     checked(np.max(abs(x.T @ e)) < 1e-6, "Residual exposure mismatch")
-    return pd.DataFrame(np.column_stack([e, e.mean(axis=1)]), index=raw.index)
+    return e
 
 
 def independent_ic(x, y):
@@ -265,7 +271,7 @@ def windows(n):
     return [(t, t + 1, t + 11) for t in range(60, n - 11, 10)]
 
 
-def screen(spec, price, ref, events, tech):
+def screen(spec, price, ref, events, tech, *, forecaster=None):
     cfg = spec["protocol"]
     days = spec["sessions"]
     sectors = pd.Series(spec["sectors"]).sort_index()
@@ -300,44 +306,66 @@ def screen(spec, price, ref, events, tech):
 
     for t, i, j in windows(len(days)):
         d = days[t]
-        now = date.fromisoformat(d)
-        if tech is not None:
-            statements = [report_at(events.get(s, []), now) or (np.nan, np.nan) for s in names]
-            balance = pd.DataFrame(statements, index=names, columns=["equity", "assets"])
-            features = -tech.loc[d].reindex(names)
-            features["equity_to_assets"] = balance.equity / balance.assets
-        else:
-            statements = [filing_change(events.get(s, []), now) or (np.nan,) * 4 for s in names]
-            balance = pd.DataFrame(
-                statements,
-                index=names,
-                columns=["assets", "change_roa", "change_equity", "discipline"],
+        if forecaster is not None:
+            audit = ledger[d] = dict(entry=days[i], exit=days[j])
+            predicted = forecaster(
+                audit, c.loc[:d], o.loc[:d], v.loc[:d], ref.loc[:d], sectors, events
             )
-            features = balance.drop(columns="assets")
-        reasons = {
-            "history": names[~good.loc[d]].tolist(),
-            "statement": balance.index[balance.assets.isna()].tolist(),
-            "technical": features.index[~np.isfinite(features[COLS]).all(axis=1)].tolist()
-            if tech is not None
-            else [],
-        }
-        eligible = names[good.loc[d] & np.isfinite(features).all(axis=1)]
-        audit = ledger[d] = dict(entry=days[i], exit=days[j], n=len(eligible), missing=reasons)
-        if len(eligible) < cfg["eligibility"]["minimum_symbols"]:
-            audit["blocked"] = "coverage"
-            continue
-        assets = balance.assets.loc[eligible]
-        mom = history.loc[d, eligible]
-        raw = features.loc[eligible]
+            if predicted is None:
+                checked("blocked" in audit, "Unexplained skipped signal")
+                continue
+            scores, capped = predicted
+            eligible = scores.index
+            checked(
+                scores.columns.tolist() == capped.columns.tolist() == factors
+                and eligible.equals(capped.index)
+                and eligible.is_unique
+                and eligible.isin(names).all()
+                and len(eligible) >= cfg["eligibility"]["minimum_symbols"]
+                and np.isfinite(scores).all().all()
+                and np.isfinite(capped).all().all(),
+                "Invalid forecast panel",
+            )
+            mom = history.loc[d, eligible]
+        else:
+            now = date.fromisoformat(d)
+            if tech is not None:
+                statements = [report_at(events.get(s, []), now) or (np.nan, np.nan) for s in names]
+                balance = pd.DataFrame(statements, index=names, columns=["equity", "assets"])
+                features = -tech.loc[d].reindex(names)
+                features["equity_to_assets"] = balance.equity / balance.assets
+            else:
+                statements = [filing_change(events.get(s, []), now) or (np.nan,) * 4 for s in names]
+                balance = pd.DataFrame(
+                    statements,
+                    index=names,
+                    columns=["assets", "change_roa", "change_equity", "discipline"],
+                )
+                features = balance.drop(columns="assets")
+            reasons = {
+                "history": names[~good.loc[d]].tolist(),
+                "statement": balance.index[balance.assets.isna()].tolist(),
+                "technical": features.index[~np.isfinite(features[COLS]).all(axis=1)].tolist()
+                if tech is not None
+                else [],
+            }
+            eligible = names[good.loc[d] & np.isfinite(features).all(axis=1)]
+            audit = ledger[d] = dict(entry=days[i], exit=days[j], n=len(eligible), missing=reasons)
+            if len(eligible) < cfg["eligibility"]["minimum_symbols"]:
+                audit["blocked"] = "coverage"
+                continue
+            assets = balance.assets.loc[eligible]
+            mom = history.loc[d, eligible]
+            raw = features.loc[eligible]
 
-        def orthogonal(frame):
-            result = residuals(frame, sectors.loc[eligible], assets, mom)
-            result.columns = factors
-            return result
+            def orthogonal(frame):
+                result = residuals(frame, sectors.loc[eligible], assets, mom)
+                result.columns = factors
+                return result
 
-        scores = orthogonal(raw)
-        lo, hi = cfg["statistics"]["cap_outliers"]
-        capped = orthogonal(raw.clip(raw.quantile(lo), raw.quantile(hi), axis=1))
+            scores = orthogonal(raw)
+            lo, hi = cfg["statistics"]["cap_outliers"]
+            capped = orthogonal(raw.clip(raw.quantile(lo), raw.quantile(hi), axis=1))
         baskets = {key: picks(scores[key].to_dict()) for key in factors}
         baskets["mom"] = picks(mom.to_dict())
         # Freeze all portfolios and their comparator before accessing any label.

@@ -396,6 +396,7 @@ jobs:
           tests/test_research_protocol_and_factor_validation.py
           tests/test_residual_study_worker.py
           tests/test_volatility_transfer.py
+          tests/test_delay_transfer.py
           tests/test_l3_shadow_ledger.py
           tests/test_daily_brief_and_shadow_governance.py
           tests/test_market_session_clock.py
