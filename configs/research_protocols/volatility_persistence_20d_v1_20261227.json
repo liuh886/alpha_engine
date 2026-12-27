@@ -1,0 +1,71 @@
+{
+  "schema_version": "research_protocol_v1",
+  "protocol_id": "volatility_persistence_20d_v1_20261227",
+  "preregistered_at_utc": "2026-12-27T13:06:57Z",
+  "research_only": true,
+  "trade_ready": false,
+  "hypothesis": "The dispersion of daily returns over the last 20 sessions predicts cross-sectional differences in volatility over the following 20 returns. Test the pre-existing API formula in the US and replicate unchanged in China. This is a risk forecast with no directional return or portfolio claim.",
+  "direction": "positive",
+  "candidate_factors": [
+    "ohlcv.volatility.std_ret_20d"
+  ],
+  "factor_version": "1.0",
+  "implementation_hash": "62ce273ab190b76bed0fee82d3ebedb6f0639b609984dbe2192911a92cf999d9",
+  "library": "configs/factor_libraries/ohlcv.yaml",
+  "library_sha256": "e7c2e91b33db477d7b435bd2add642a303f9846d0850c6663f3c975147f1c135",
+  "screened_variants": [
+    "us_original",
+    "cn_transfer_no_refit"
+  ],
+  "forecast": "At t close use the sample standard deviation (ddof 1) of 20 close returns from t-20 through t. No fitted parameters, no rescaling and no cross-market transfers of data.",
+  "label": {
+    "definition": "Sample standard deviation of the 20 daily close returns formed from 21 prices t+1 through t+21. Omit the first return after t. No overlap of forecast and label returns.",
+    "horizon_sessions": 20,
+    "signal_stride": 21
+  },
+  "tradable_time": "after_close_research_only",
+  "costs": {
+    "base_cost_bps": 0,
+    "stress_multipliers": [
+      1
+    ],
+    "definition": "No positions or turnover. Costs are not applicable to the forecast target."
+  },
+  "sample": {
+    "market": "us",
+    "pool_id": "us_selected_equities_v2",
+    "start": "2021-04-06",
+    "end": "2026-11-10",
+    "as_of_cutoff": "2026-11-10",
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "classification_note": "Historical source prices used before. The later period and second market test transfer of a fixed rule. Neither earns an untouched or prospective designation."
+  },
+  "replication": {
+    "market": "cn",
+    "pool_id": "cn_selected_equities_v3",
+    "start": "2021-04-06",
+    "end": "2026-11-27",
+    "as_of_cutoff": "2026-11-27",
+    "classification": "retrospective",
+    "data_seen_before": true
+  },
+  "schedule": "Start at zero-based signal index 20. Step 21 local exchange sessions. Use signals from 2024-01-01 for the test, earlier windows maturing before then for the descriptive reference only. Exclude boundary-crossing labels. Stop when the next label would exceed the market cutoff.",
+  "eligibility": "At signal time retain all names with 21 consecutive governed eligible observations, positive finite closes and positive finite volume. No imputation. Require at least 60% of the fixed pool. Drop a whole date when any eligible outcome is incomplete or either rank series is constant. Record missing tickers and every date, including skipped windows. Never re-rank the remaining names.",
+  "baselines": [
+    "cross_sectional_median_of_known_20d_risk",
+    "trailing_5_session_sample_standard_deviation"
+  ],
+  "trial_family": "volatility_persistence_20d_v1",
+  "holding_period_sessions": 20,
+  "primary_metric": "mean_cross_sectional_spearman_future_volatility",
+  "maximum_trials": 2,
+  "statistics": {
+    "seed": 42,
+    "bootstrap_iterations": 10000,
+    "bootstrap_block_size": 3,
+    "method": "Equal weight per date. Moving-block 95% percentile interval, one-sided centered block p-values and Bonferroni correction across both markets. Separately calculate rank correlations using average ranks, and standard deviations using a second scalar algorithm. Compare mean absolute forecast error to the common median and mean rank correlation to the 5-day baseline. Report future mean volatility of the highest and lowest quintiles (ceil, ties by symbol)."
+  },
+  "elimination_rule": "Both markets must independently have at least 18 complete test dates and 70% of scheduled test dates, mean IC > 0.20, lower 95% bound > 0.10, adjusted p < 0.05, positive yearly IC in 2024, 2025 and 2026, lower mean absolute error than the median forecast, higher mean IC than trailing five days and mean future high-minus-low volatility > 0. Failure of any gate rejects the joint claim. No promotion, trading, API evidence changes or return-alpha inference.",
+  "prospective_rule": "Preserve the first on-time private API vintage per signal for a separate prospective study. A retrospective pass cannot satisfy that study or the reserved momentum holdout."
+}
