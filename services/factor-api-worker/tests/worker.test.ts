@@ -19,7 +19,7 @@ import {
   type R2ObjectLike,
   type R2ReadOnlyBucket,
 } from "../src/handler.ts";
-import allowlistJson from "../src/config/publication_allowlist.json" with { type: "json" };
+import allowlistJson from "../../../configs/factor_api/publication_allowlist.json" with { type: "json" };
 import { validateAndBuildUploadPlan } from "../scripts/validate-and-pack-snapshot.mjs";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
@@ -788,17 +788,11 @@ describe("Factor API v1 Cloudflare Worker", () => {
     }
   });
 
-  it("keeps bundled allowlist, market_schedule, and openapi.json byte-identical to repo sources", () => {
-    const pairs = [
-      ["src/config/publication_allowlist.json", "configs/factor_api/publication_allowlist.json"],
-      ["src/config/market_schedule.json", "configs/factor_api/market_schedule.json"],
-      ["src/config/openapi.json", "docs/api/factor_results_api_v1.openapi.json"],
-    ];
-    for (const [workerRel, repoRel] of pairs) {
-      const a = readFileSync(join(WORKER_ROOT, workerRel));
-      const b = readFileSync(join(REPO_ROOT, repoRel));
-      assert.deepEqual(a, b, `Bundled config drifted from repo source: ${workerRel} != ${repoRel}`);
-    }
+  it("serves the canonical API specification", async () => {
+    const response = await handleRequest(makeRequest("/openapi.json"), makeEnv(new MemoryR2Bucket()), { log: silentLog });
+    assert.equal(response.status, 200);
+    const spec = JSON.parse(readFileSync(join(REPO_ROOT, "docs/api/factor_results_api_v1.openapi.json"), "utf8"));
+    assert.deepEqual(await response.json(), spec);
   });
 
   it("validates snapshots with scripts/validate-and-pack-snapshot.mjs and puts pointer last", () => {
@@ -825,6 +819,10 @@ describe("Factor API v1 Cloudflare Worker", () => {
       assert.equal(plan.research_only, true);
       assert.equal(plan.trade_ready, false);
       assert.ok(plan.warnings.length === 1);
+
+      assert.throws(() => validateAndBuildUploadPlan({
+        storeRoot: tmp, factorId: FACTOR_5D, version: VERSION, poolId: POOL, production: true,
+      }), /governed research slice/);
 
       // Tamper payload bytes -> validator must reject.
       const payloadFile = join(tmp, ...s.payloadKey.split("/"));

@@ -21,9 +21,12 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { validateAndBuildUploadPlan } from "./validate-and-pack-snapshot.mjs";
+import {
+  isPlainObject, normalizeStorePrefix, parseStrictJsonBytes, validateAllowlist, validatePointer,
+  validateReceipt, validateSnapshotBindings,
+} from "../src/contracts.ts";
+import { DEFAULT_ALLOWLIST_PATH, validateAndBuildUploadPlan } from "./validate-and-pack-snapshot.mjs";
 
 export const WRANGLER_PIN = "wrangler@4.177.0";
 export const DEFAULT_BUCKET = "alpha-engine-factor-snapshots";
@@ -42,10 +45,6 @@ const ALLOWED_KEY_SEGMENTS = new Set([
 ]);
 const MISSING_OBJECT_RE =
   /specified key does not exist|NoSuchKey|code[:\s"]*10007|\b404\b|object not found/i;
-
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -120,15 +119,6 @@ function assertAtomicUploadPlan(plan, prefix) {
 
 export function isMissingR2ObjectError(outputText) {
   return MISSING_OBJECT_RE.test(String(outputText ?? ""));
-}
-
-function parseStrictJson(bytes, label) {
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  const parsed = JSON.parse(text);
-  if (!isPlainObject(parsed)) {
-    throw new Error(`${label} must be a JSON object`);
-  }
-  return parsed;
 }
 
 function compareSessionRevision(a, b) {
@@ -242,16 +232,7 @@ export function createWranglerR2Client({ env = process.env, cwd = process.cwd() 
 
 function loadAllowlistEntries(allowlistPath, factorIds) {
   const raw = readFileSync(resolve(allowlistPath));
-  const allowlist = parseStrictJson(raw, "allowlist");
-  if (
-    allowlist.schema_version !== "factor_publication_allowlist_v1" ||
-    allowlist.api_version !== "v1" ||
-    allowlist.research_only !== true ||
-    allowlist.trade_ready !== false ||
-    !Array.isArray(allowlist.entries)
-  ) {
-    throw new Error("Invalid publication allowlist document");
-  }
+  const allowlist = validateAllowlist(parseStrictJsonBytes(raw));
   const filterSet = factorIds && factorIds.length > 0 ? new Set(factorIds) : null;
   const entries = allowlist.entries.filter(
     (entry) =>
@@ -294,13 +275,16 @@ function publishPointerIfAdvancing({
   const remotePointerBytes = r2Client.getObject(bucket, pointerKey);
   let remotePointer = null;
   if (remotePointerBytes !== null) {
-    remotePointer = parseStrictJson(remotePointerBytes, `remote pointer ${pointerKey}`);
+    remotePointer = validatePointer(parseStrictJsonBytes(remotePointerBytes), targetReceipt.factor_id,
+      targetReceipt.factor_version, targetReceipt.pool);
     const cmp = compareSessionRevision(targetReceipt, remotePointer);
     if (cmp < 0) {
       return { action: "kept_newer", generation: remotePointer.generation, as_of: remotePointer.as_of };
     }
     if (cmp === 0) {
-      if (remotePointer.snapshot_id === targetReceipt.snapshot_id) {
+      if (remotePointer.snapshot_id === targetReceipt.snapshot_id &&
+          remotePointer.payload_sha256 === targetReceipt.payload_sha256 &&
+          remotePointer.manifest_sha256 === targetReceipt.manifest_sha256) {
         return { action: "already_current", generation: remotePointer.generation, as_of: remotePointer.as_of };
       }
       throw new Error(
@@ -324,10 +308,19 @@ function publishPointerIfAdvancing({
   try {
     writeFileSync(tempFile, pointerBytes);
     r2Client.putObject(bucket, pointerKey, tempFile, JSON_CONTENT_TYPE, DEFAULT_STORAGE_CLASS);
+    verifyBytes(r2Client, bucket, pointerKey, sha256Hex(pointerBytes));
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
   return { action: "advanced", generation: nextGeneration, as_of: targetReceipt.as_of };
+}
+
+function verifyBytes(client, bucket, key, expected) {
+  const bytes = client.getObject(bucket, key);
+  if (bytes === null || sha256Hex(bytes) !== expected) {
+    throw new Error(`Missing or corrupt R2 object at ${key}`);
+  }
+  return bytes;
 }
 
 function uploadImmutableStep({ r2Client, bucket, step, checkExisting }) {
@@ -344,12 +337,13 @@ function uploadImmutableStep({ r2Client, bucket, step, checkExisting }) {
     }
   }
   r2Client.putObject(bucket, step.object_key, step.local_file, step.content_type, DEFAULT_STORAGE_CLASS);
+  verifyBytes(r2Client, bucket, step.object_key, step.sha256);
   return "uploaded";
 }
 
 export function publishSnapshotsToR2(opts) {
   const storeRoot = resolve(opts.storeRoot);
-  const prefix = String(opts.prefix ?? DEFAULT_PREFIX).trim().replace(/^\/+|\/+$/g, "");
+  const prefix = normalizeStorePrefix(opts.prefix ?? DEFAULT_PREFIX);
   const bucket = assertValidBucket(opts.bucket ?? DEFAULT_BUCKET);
   const dryRun = Boolean(opts.dryRun);
   const skipIfMissingSecrets = Boolean(opts.skipIfMissingSecrets);
@@ -357,12 +351,9 @@ export function publishSnapshotsToR2(opts) {
   const env = opts.env ?? process.env;
   const nowIso = opts.nowIso ?? null;
 
-  const allowlistPath = resolve(
-    opts.allowlistPath ??
-      join(fileURLToPath(new URL(".", import.meta.url)), "..", "src", "config", "publication_allowlist.json"),
-  );
+  const allowlistPath = resolve(opts.allowlistPath ?? DEFAULT_ALLOWLIST_PATH);
 
-  if (!dryRun && (!String(env.CLOUDFLARE_API_TOKEN ?? "").trim() || !String(env.CLOUDFLARE_ACCOUNT_ID ?? "").trim())) {
+  if (!dryRun && !opts.wranglerLogin && (!String(env.CLOUDFLARE_API_TOKEN ?? "").trim() || !String(env.CLOUDFLARE_ACCOUNT_ID ?? "").trim())) {
     if (skipIfMissingSecrets) {
       return {
         status: "skipped_missing_secrets",
@@ -415,6 +406,7 @@ export function publishSnapshotsToR2(opts) {
         allowlistPath,
         bucket,
         includePointer: true,
+        production: !dryRun,
       });
       assertAtomicUploadPlan(plan, prefix);
       if (plan.uploads.length !== 5) {
@@ -449,7 +441,7 @@ export function publishSnapshotsToR2(opts) {
       }
 
       const [payloadStep, manifestStep, receiptStep, indexStep, pointerStep] = plan.uploads;
-      const localReceipt = parseStrictJson(readFileSync(receiptStep.local_file), "local receipt");
+      const localReceipt = validateReceipt(parseStrictJsonBytes(readFileSync(receiptStep.local_file)));
       const stepOutcomes = {};
 
       // Check canonical receipt first so repeated CI runs for the same as_of/payload
@@ -457,19 +449,36 @@ export function publishSnapshotsToR2(opts) {
       const remoteReceiptBytes = r2Client.getObject(bucket, receiptStep.object_key);
       let targetReceipt = localReceipt;
       if (remoteReceiptBytes !== null) {
-        const remoteReceipt = parseStrictJson(remoteReceiptBytes, `remote receipt ${receiptStep.object_key}`);
-        if (
-          remoteReceipt.snapshot_id !== localReceipt.snapshot_id ||
-          remoteReceipt.payload_sha256 !== localReceipt.payload_sha256
-        ) {
-          throw new Error(
-            `Receipt conflict at ${receiptStep.object_key}: snapshot_id or payload_sha256 mismatch`,
-          );
+        const remoteReceipt = validateReceipt(parseStrictJsonBytes(remoteReceiptBytes));
+        if (remoteReceipt.snapshot_id !== localReceipt.snapshot_id ||
+            remoteReceipt.payload_sha256 !== localReceipt.payload_sha256 ||
+            remoteReceipt.as_of !== localReceipt.as_of || remoteReceipt.revision !== localReceipt.revision) {
+          throw new Error(`Receipt conflict at ${receiptStep.object_key}`);
         }
-        stepOutcomes.payload = "skipped_existing_snapshot";
-        stepOutcomes.manifest = "skipped_existing_snapshot";
-        stepOutcomes.receipt = "skipped_existing_snapshot";
-        stepOutcomes.snapshot_index = "skipped_existing_snapshot";
+        // A receipt may survive an interruption before snapshot_index was written.
+        // Verify the original binding, then restore only its missing index verbatim.
+        const payload = verifyBytes(r2Client, bucket, payloadStep.object_key, remoteReceipt.payload_sha256);
+        const manifest = verifyBytes(r2Client, bucket,
+          `${prefix}/manifests/sha256/${remoteReceipt.manifest_sha256}.json`, remoteReceipt.manifest_sha256);
+        const binding = validateSnapshotBindings(
+          parseStrictJsonBytes(payload), parseStrictJsonBytes(manifest), entry, remoteReceipt);
+        if (binding.manifest.source.kind !== "governed_research_slice") {
+          throw new Error("Remote receipt does not reference a governed research slice");
+        }
+        for (const step of [payloadStep, manifestStep, receiptStep]) {
+          stepOutcomes[step.kind] = "skipped_existing_snapshot";
+        }
+        const dir = mkdtempSync(join(tmpdir(), "factor-r2-index-"));
+        try {
+          const file = join(dir, "receipt.json");
+          writeFileSync(file, remoteReceiptBytes);
+          stepOutcomes.snapshot_index = uploadImmutableStep({
+            r2Client, bucket, checkExisting: true,
+            step: { ...indexStep, local_file: file, sha256: sha256Hex(remoteReceiptBytes) },
+          });
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
         targetReceipt = remoteReceipt;
       } else {
         stepOutcomes.payload = uploadImmutableStep({
@@ -552,6 +561,10 @@ function parseCliArgs(argv) {
   const args = { factorIds: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
+    if (flag === "--wrangler-login") {
+      args.wranglerLogin = true;
+      continue;
+    }
     if (flag === "--dry-run") {
       args.dryRun = true;
       continue;
@@ -595,7 +608,7 @@ function parseCliArgs(argv) {
   return args;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+if (import.meta.main) {
   try {
     const args = parseCliArgs(process.argv.slice(2));
     if (!args.storeRoot) {

@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'services/factor-api-worker/**'
+      - 'docs/api/factor_results_api_v1.openapi.json'
       - 'tests/**'
       - 'scripts/**'
       - 'configs/**'
@@ -22,10 +24,11 @@ on:
       - '**/yarn.lock'
       - '**/bun.lock*'
   pull_request:
-    # Validate the dependent Colab E2 PR before its physical-data base PR lands.
-    branches: [main, feat/p2-colab-research-exchange-mvp-20261104, feat/p2-e2-colab-batch-foundation-20261106, feat/p2-e2-colab-model-exploration-20261106, fix/p2-e2-us87-price-integrity-20261106, feat/p2-e3-v6-review-resource-orchestrator-20261107, feat/p2-e5-portfolio-ledger-20261107, feat/p2-e6-execution-policy-20261107]
+    branches: [main]
     paths:
       - 'src/**'
+      - 'services/factor-api-worker/**'
+      - 'docs/api/factor_results_api_v1.openapi.json'
       - 'tests/**'
       - 'scripts/**'
       - 'configs/**'
@@ -70,6 +73,12 @@ jobs:
         run: |
           uv run python scripts/check_ci_governance.py --output artifacts/ci-workflow-inventory.json --enforce
           uv run python scripts/check_legacy_web_boundary.py
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Verify the read-only Factor API and private publisher
+        run: npm test --prefix services/factor-api-worker
 
       - name: Validate active research mission without execution
         run: uv run python scripts/run_active_research_experiments.py --validate-only

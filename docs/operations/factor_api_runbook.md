@@ -1,5 +1,9 @@
 # Factor Results API v1 — local runbook, verification and delivery record
 
+**Operator update, 2026-12-27.** Use the [Worker deployment and recovery procedure](../../services/factor-api-worker/README.md#operations) for the private service. Authenticated latest, symbol, history and immutable reads matched the governed store on the four allowed formulas. Unauthenticated factor reads returned HTTP 401. Remote transport is verified. A new consecutive-day unattended update and independent predictive validation are separate checks. No third-party distribution is enabled.
+
+## Original local verification record
+
 Date: 2026-12-22. Branch: `feat/factor-api-v1-20261222` (worktree from `main`
 `ffc4c34c`). Boundary: `research_only=true`, `trade_ready=false`. No remote
 push/merge, cloud resource, secret change, production trigger or public data
@@ -143,7 +147,7 @@ no market data):
 
 Config audit (secret names/scopes, no values): `docs/evidence/factor_api/config_audit_20261222.md`.
 
-## 3. Five separate status judgments (do not substitute one for another)
+## 3. Initial local status on 2026-12-22
 
 | Scope | Status | Basis / remaining verification |
 | --- | --- | --- |
@@ -166,7 +170,7 @@ Config audit (secret names/scopes, no values): `docs/evidence/factor_api/config_
 - No provider bars, private credentials, strategy holdings or production data
   were copied into public Git, Pages or public CI artifacts.
 
-## 5. Blockers / next steps (separate from completed local code)
+## 5. Original local checklist on 2026-12-22 (historical)
 
 1. **Remote authorization**: provision private RFC1918 host or private runner, TLS
    reverse proxy/OIDC, separate writer/reader identities, private store bucket;

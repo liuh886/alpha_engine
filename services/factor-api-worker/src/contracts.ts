@@ -629,7 +629,7 @@ export function validateSnapshotPayload(input: unknown): SnapshotPayload {
   const excludedCounts: Record<string, number> = {};
 
   for (let i = 0; i < input.rows.length; i += 1) {
-    const rawRow = input.rows[i];
+    const rawRow: unknown = input.rows[i];
     if (!isPlainObject(rawRow)) {
       throw new FactorContractError(`row ${i} must be an object`);
     }
@@ -689,11 +689,12 @@ export function validateSnapshotPayload(input: unknown): SnapshotPayload {
     if (!isPlainObject(coverageRaw.excluded)) {
       throw new FactorContractError("coverage.excluded must be an object");
     }
-    const rawExcludedKeys = Object.keys(coverageRaw.excluded).sort();
+    const rawExcluded = coverageRaw.excluded;
+    const rawExcludedKeys = Object.keys(rawExcluded).sort();
     const countedKeys = Object.keys(excludedCounts).sort();
     if (
       rawExcludedKeys.length !== countedKeys.length ||
-      rawExcludedKeys.some((k, idx) => k !== countedKeys[idx] || coverageRaw.excluded![k] !== excludedCounts[k])
+      rawExcludedKeys.some((k, idx) => k !== countedKeys[idx] || rawExcluded[k] !== excludedCounts[k])
     ) {
       throw new FactorContractError("coverage excluded counts do not reconcile with rows");
     }
@@ -763,4 +764,39 @@ export function validateManifestIdentity(
     }
   }
   return input;
+}
+
+
+/** One binding check shared by the offline publisher and the online reader. */
+export function validateSnapshotBindings(
+  payloadRaw: unknown,
+  manifestRaw: unknown,
+  entry: AllowlistEntry,
+  receipt: SnapshotReceipt,
+) {
+  const payload = validateSnapshotPayload(payloadRaw);
+  const manifest = validateManifestIdentity(manifestRaw, entry, receipt.payload_sha256, receipt.snapshot_id);
+  if (
+    payload.factor_id !== receipt.factor_id || receipt.factor_id !== entry.factor_id ||
+    payload.factor_version !== receipt.factor_version || receipt.factor_version !== entry.factor_version ||
+    payload.pool !== receipt.pool || receipt.pool !== entry.pool_id ||
+    payload.market !== receipt.market || receipt.market !== entry.market ||
+    payload.as_of !== receipt.as_of || manifest.as_of !== receipt.as_of ||
+    manifest.revision !== receipt.revision
+  ) {
+    throw new FactorContractError("snapshot identity, date or revision differs from receipt");
+  }
+  if (
+    payload.evidence_status !== entry.evidence_status ||
+    payload.evidence_id !== entry.evidence_id ||
+    payload.unit !== entry.unit
+  ) {
+    throw new FactorContractError("payload evidence identity differs from allowlist");
+  }
+  if (payload.coverage.valid / payload.coverage.eligible < entry.min_coverage_ratio ||
+      !isPlainObject(manifest.pool_definition) ||
+      manifest.pool_definition.symbol_count !== payload.coverage.total) {
+    throw new FactorContractError("snapshot coverage fails pool contract");
+  }
+  return { payload, manifest };
 }
