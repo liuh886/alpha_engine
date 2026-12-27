@@ -88,6 +88,8 @@ python -m scripts.factor_api_client --base-url $env:FACTOR_API_BASE_URL --token-
 
 The formal refresh workflow builds snapshots at the exact governed US cutoff. Its final step uses the existing scoped Cloudflare credentials. A failed factor leaves its previous pointer untouched. Other valid factors can still advance. Monitor the factor step separately from the formal model release.
 
+Scheduled runs use `--require-all --summary-only`. The job summary contains only aggregate counts. A successful run accounts for every requested factor as published, unchanged, or retained at a newer date. A nonzero exit always fails the factor step. Check `r2_read_auth` and `r2_read_denied` against the CI account and bucket permissions. For `r2_write_denied`, check write access. For transport failures, retry the same governed cutoff. Investigate conflicts or failed readback before retrying. Never force a new revision or delete evidence to make a replay pass.
+
 For an operator recovery, use a signed-in Wrangler session and the same validated store as the scheduled writer. Run only one publisher at a time. From the repository root run
 
 ```powershell

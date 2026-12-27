@@ -1592,17 +1592,27 @@ jobs:
           if [ "$build_rc" -ne 0 ]; then
             echo "::warning::build_factor_results_daily exited with status ${build_rc}; publishing any valid snapshots independently."
           fi
+          if [[ ! "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-fA-F]{32}$ || "$CLOUDFLARE_API_TOKEN" =~ [[:space:]] ]]; then
+            echo "::warning::Factor API v1 R2 publication rejected invalid credential formatting."
+            exit 1
+          fi
           pub_rc=0
           node services/factor-api-worker/scripts/publish-snapshots-to-r2.mjs \
             --store-root "$store_root" \
             --allowlist configs/factor_api/publication_allowlist.json \
             --prefix "$FACTOR_API_STORE_PREFIX" \
             --bucket "$FACTOR_API_R2_BUCKET" \
-            --require-all \
+            --require-all --summary-only \
             > "$RUNNER_TEMP/factor-publish.json" || pub_rc=$?
-          # Keep per-snapshot identifiers and private receipts out of public job logs.
-          if [ "$pub_rc" -eq 0 ]; then
-            jq -e '.status == "ok" and (.results | length > 0)' "$RUNNER_TEMP/factor-publish.json" >/dev/null || pub_rc=1
+          # Only public status codes and counts. Never print Wrangler output or private receipts.
+          if jq -e '(.total > 0) and (.counts | type == "object")' "$RUNNER_TEMP/factor-publish.json" >/dev/null; then
+            jq -c '{status,total,counts}' "$RUNNER_TEMP/factor-publish.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            jq -e '.status == "ok" and (.total == ((.counts.published // 0) +
+              (.counts.already_published // 0) + (.counts.published_historical_kept_newer // 0)))' \
+              "$RUNNER_TEMP/factor-publish.json" >/dev/null || pub_rc=1
+          else
+            echo "::warning::Factor API publisher returned no valid summary."
+            pub_rc=1
           fi
           if [ "$build_rc" -ne 0 ] || [ "$pub_rc" -ne 0 ]; then
             echo "::warning::Factor API v1 R2 publication completed with build_rc=${build_rc} pub_rc=${pub_rc} (publication_required=${PUBLICATION_REQUIRED})."
