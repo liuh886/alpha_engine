@@ -76,6 +76,10 @@ The validator checks raw-byte SHA-256 digests without re-serializing (preventing
 
 ---
 
+## Reading a vintage
+
+In R2, `published_at` is the later of the declared publication and the canonical receipt's upload time. History also honors any later declared `known_at` and caps a requested cutoff at the request time. Timestamps retain fractional seconds. Rebuilding an index does not change the first receipt. Latest and immutable routes verify the same receipt. An immutable read alone cannot prove that a particular client received the data before its decision deadline. Preserve dated observations separately in the existing research workspace.
+
 ## Operations
 
 Keep the Worker secret in Cloudflare. The read client accepts a local file outside this repository with access limited to the operator. Never paste its contents into an argument, log, frontend, or Pages artifact.
