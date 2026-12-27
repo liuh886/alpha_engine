@@ -43,8 +43,47 @@ const ALLOWED_KEY_SEGMENTS = new Set([
   "snapshot_index",
   "latest",
 ]);
-const MISSING_OBJECT_RE =
-  /specified key does not exist|NoSuchKey|code[:\s"]*10007|\b404\b|object not found/i;
+// A generic 404 can be an account, bucket, npm registry or proxy error.
+// Only an explicit missing *object* allows the caller to attempt a write.
+const MISSING_OBJECT_RE = /specified key does not exist|\bNoSuchKey\b|code[:\s"]*10007\b|object not found/i;
+const R2_FAILURES = [
+  ["tool", /\bnpm (?:error|err!)|cannot find module|could not determine executable|spawnSync .* ENOENT/i],
+  ["auth", /\b(?:401|9109|10000|10001)\b|authentication error|invalid (?:api )?token|not authenticated|invalid request headers/i],
+  ["denied", /\b403\b|permission denied|unauthorized|forbidden|access denied/i],
+  ["bucket", /NoSuchBucket|bucket .*does not exist|unknown bucket/i],
+  ["rate", /\b429\b|rate limit|too many requests/i],
+  ["transport", /\b(?:5\d\d|ECONNRESET|EAI_AGAIN|ETIMEDOUT|ENOTFOUND|ECONNREFUSED)\b|network|fetch failed|timed? ?out/i],
+];
+
+export function classifyR2Failure(operation, err) {
+  const out = [err?.stderr, err?.stdout, err?.message].join("\n");
+  const kind = R2_FAILURES.find(([, re]) => re.test(out))?.[0];
+  if (!kind && operation === "get" && isMissingR2ObjectError(out)) return null;
+  // Never return or log Wrangler's output. It may contain headers or identifiers.
+  return new Error("r2_" + (operation === "get" ? "read_" : "write_") + (kind ?? "failed"));
+}
+
+function publicFailureCode(message) {
+  if (/^r2_(read|write)_(auth|denied|bucket|rate|tool|transport|failed)$/.test(message)) return message;
+  if (/^Pointer conflict/.test(message)) return "pointer_conflict";
+  if (/^(Immutable object|Receipt) conflict/.test(message)) return "immutable_conflict";
+  if (/^Missing or corrupt R2 object/.test(message)) return "readback_failed";
+  return "contract_or_input";
+}
+
+// Explicit allowlist. Do not copy arbitrary fields from a private report into public CI.
+export function publicationSummary(report) {
+  const counts = {};
+  for (const row of report.results) {
+    const code = ["published", "already_published", "published_historical_kept_newer",
+      "dry_run_validated", "missing_local_snapshot"].includes(row.status)
+      ? row.status : publicFailureCode(String(row.error ?? ""));
+    counts[code] = (counts[code] ?? 0) + 1;
+  }
+  const status = ["ok", "dry_run_ok", "skipped_missing_secrets"].includes(report.status)
+    ? report.status : "partial_or_failed";
+  return { status, total: report.results.length, counts };
+}
 
 function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
@@ -195,13 +234,9 @@ export function createWranglerR2Client({ env = process.env, cwd = process.cwd() 
         );
         return readFileSync(tempFile);
       } catch (err) {
-        const stderr = err && typeof err === "object" ? String(err.stderr ?? "") : "";
-        const stdout = err && typeof err === "object" ? String(err.stdout ?? "") : "";
-        const msg = `${stdout}\n${stderr}\n${err instanceof Error ? err.message : String(err)}`;
-        if (isMissingR2ObjectError(msg)) {
-          return null;
-        }
-        throw new Error(`R2 get failed for ${bucket}/${objectKey}: ${stderr.trim() || "unexpected error"}`);
+        const failure = classifyR2Failure("get", err);
+        if (failure === null) return null;
+        throw failure;
       } finally {
         rmSync(tempDir, { recursive: true, force: true });
       }
@@ -223,8 +258,7 @@ export function createWranglerR2Client({ env = process.env, cwd = process.cwd() 
           },
         );
       } catch (err) {
-        const stderr = err && typeof err === "object" ? String(err.stderr ?? "") : "";
-        throw new Error(`R2 put failed for ${bucket}/${objectKey}: ${stderr.trim() || "unexpected error"}`);
+        throw classifyR2Failure("put", err);
       }
     },
   };
@@ -573,6 +607,10 @@ function parseCliArgs(argv) {
       args.skipIfMissingSecrets = true;
       continue;
     }
+    if (flag === "--summary-only") {
+      args.summaryOnly = true;
+      continue;
+    }
     if (flag === "--require-all") {
       args.requireAll = true;
       continue;
@@ -615,12 +653,12 @@ if (import.meta.main) {
       throw new Error("Missing required argument: --store-root");
     }
     const summary = publishSnapshotsToR2(args);
-    process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
-    if (summary.status === "partial_or_failed") {
-      process.exit(1);
-    }
+    const output = args.summaryOnly ? publicationSummary(summary) : summary;
+    process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
+    if (summary.status === "partial_or_failed") process.exitCode = 1;
   } catch (err) {
-    process.stderr.write(`ERROR: ${err instanceof Error ? err.message : String(err)}\n`);
-    process.exit(1);
+    const message = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`ERROR: ${process.argv.includes("--summary-only") ? publicFailureCode(message) : message}\n`);
+    process.exitCode = 1;
   }
 }

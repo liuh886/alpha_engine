@@ -12,6 +12,8 @@ import {
   DEFAULT_STORAGE_CLASS,
   WRANGLER_PIN,
   isMissingR2ObjectError,
+  classifyR2Failure,
+  publicationSummary,
   publishSnapshotsToR2,
 } from "../scripts/publish-snapshots-to-r2.mjs";
 
@@ -444,11 +446,71 @@ describe("publish-snapshots-to-r2", () => {
     }
   });
 
+  it("treats ambiguous 404s as failures and discards potentially sensitive diagnostics", () => {
+    const marker = "TEST_PRIVATE_CONTENT";
+    for (const [output, expected] of [
+      ["HTTP 404 Not Found", "failed"],
+      ["npm error code E404", "tool"],
+      ["NoSuchBucket", "bucket"],
+      ["ECONNRESET", "transport"],
+      ["429 Too Many Requests", "rate"],
+      ["Authentication error [code: 10000]", "auth"],
+      ["403 Forbidden, NoSuchKey", "denied"],
+    ]) {
+      const err = { stderr: output, stdout: marker, message: marker };
+      assert.equal(classifyR2Failure("get", err).message, "r2_read_" + expected);
+      assert.equal(classifyR2Failure("put", err).message, "r2_write_" + expected);
+    }
+    assert.equal(classifyR2Failure("get", { stderr: "The specified key does not exist." }), null);
+    assert.equal(classifyR2Failure("put", { stderr: "NoSuchKey" }).message, "r2_write_failed");
+  });
+
+  it("only emits fixed categories and counts in a public job summary", () => {
+    const marker = "TEST_PRIVATE_CONTENT";
+    const report = { status: "partial_or_failed", results: [
+      { status: "already_published", snapshot_id: marker },
+      { status: "published", factor_id: marker },
+      { status: "published", factor_id: marker },
+      { status: "error", error: "r2_read_denied" },
+      { status: "error", error: "r2_read_denied\n" + marker },
+      { status: "error", error: "Missing or corrupt R2 object at " + marker },
+      { status: "error", error: "Immutable object conflict at " + marker },
+      { status: "error", error: "Pointer conflict at " + marker },
+      { status: "missing_local_snapshot", reason: marker },
+      { status: marker, error: marker },
+    ] };
+    assert.deepEqual(publicationSummary(report), {
+      status: "partial_or_failed", total: 10,
+      counts: { already_published: 1, published: 2, r2_read_denied: 1, contract_or_input: 2,
+        readback_failed: 1, immutable_conflict: 1, pointer_conflict: 1, missing_local_snapshot: 1 },
+    });
+  });
+
+  it("does not attempt a write on read denial and fails a required missing input", () => {
+    const storeRoot = mkdtempSync(join(tmpdir(), "pub-r2-denied-"));
+    try {
+      const [entry, other] = ALLOWLIST.entries;
+      seedSnapshot(storeRoot, entry, { asOf: "2026-12-24" });
+      const r2 = createMemoryR2();
+      r2.getObject = () => { throw classifyR2Failure("get", { stderr: "Forbidden (403)" }); };
+      const result = publishSnapshotsToR2({
+        storeRoot, factorIds: [entry.factor_id, other.factor_id],
+        requireAll: true, env: fakeEnv, r2Client: r2,
+      });
+      assert.equal(r2.objects.size, 0);
+      assert.deepEqual(publicationSummary(result), {
+        status: "partial_or_failed", total: 2, counts: { r2_read_denied: 1, missing_local_snapshot: 1 },
+      });
+    } finally {
+      rmSync(storeRoot, { recursive: true, force: true });
+    }
+  });
+
   it("distinguishes missing R2 key errors from auth/network failures", () => {
     assert.equal(isMissingR2ObjectError("The specified key does not exist."), true);
     assert.equal(isMissingR2ObjectError("NoSuchKey: missing"), true);
     assert.equal(isMissingR2ObjectError("API error code: 10007"), true);
-    assert.equal(isMissingR2ObjectError("HTTP 404 Not Found"), true);
+    assert.equal(isMissingR2ObjectError("HTTP 404 Not Found"), false);
     assert.equal(isMissingR2ObjectError("Authentication error (401)"), false);
     assert.equal(isMissingR2ObjectError("Forbidden (403)"), false);
     assert.equal(isMissingR2ObjectError("ECONNRESET timeout"), false);
