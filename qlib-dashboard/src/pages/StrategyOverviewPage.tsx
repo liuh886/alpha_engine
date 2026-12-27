@@ -8,6 +8,7 @@ import { ModelRankingTable } from '@/components/ModelRankingTable';
 import { OperationsReadStatus } from '@/components/OperationsReadStatus';
 import { StockRankingsSection } from '@/components/StockRankingsSection';
 import { useAccessControl } from '@/hooks/useAccessControl';
+import { isContractFrozen } from '@/lib/model-ranking';
 import { useModelRanking } from '@/hooks/useModelRanking';
 import { useStockRankings } from '@/hooks/useStockRankings';
 import { briefHeadline, buildBriefEntries, nextReviewLabel, summarizeBrief } from '@/lib/research-brief';
@@ -32,7 +33,9 @@ function TodayWorkspace() {
       </p>
     </header>
 
-    <ExcessPanel rows={ranking.rows} loading={ranking.loading} />
+    <ExcessPanel rows={ranking.rows} loading={ranking.loading}
+      missing={operations.formalRuns.filter(run => !isContractFrozen(run)
+        && !ranking.rows.some(row => row.id === run.modelVersionId)).map(run => run.title)} />
 
     <BenchmarkMarketCards
       rows={ranking.rows}

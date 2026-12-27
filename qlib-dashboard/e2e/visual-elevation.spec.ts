@@ -30,6 +30,7 @@ test('Today keeps the verified-change summary above benchmark cards, ranking and
 });
 
 test('Today reports a completed read and keeps the access-gated brief compact and disclosed', async ({ page }) => {
+  await installMembershipFixture(page, { loading: false, isPro: false, user: null }, { ownerOnlyStrategies: true });
   await page.goto('/#/app');
 
   const reader = page.getByRole('region', { name: 'Current operations reader' });
@@ -281,4 +282,38 @@ test('Today compares matching history across calendar horizons', async ({ page }
     await expect(panel).not.toContainText(/NaN|Infinity/);
   }
   expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('Today compares the same closed month on every strategy and supports keyboard review', async ({ page }) => {
+  await installMembershipFixture(page, { loading: false, isPro: false, user: null });
+  await page.goto('/#/app');
+  const panel = page.getByRole('region', { name: 'Performance vs benchmark' });
+  await expect(panel.getByRole('link')).toHaveCount(3);
+  await panel.getByRole('button', { name: 'Monthly', exact: true }).click();
+  const selected = panel.locator('button[aria-pressed="true"][aria-label]');
+  await expect(selected).toHaveCount(3);
+  const last = await selected.first().getAttribute('aria-label');
+  await expect(panel.getByRole('button', { name: 'Next month' })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Previous month' }).press('Enter');
+  const current = (await selected.first().getAttribute('aria-label'))!.split(', ')[1];
+  expect(current).not.toBe(last!.split(', ')[1]);
+  for (const button of await selected.all()) await expect(button).toHaveAttribute('aria-label', new RegExp(current));
+  await panel.getByRole('button', { name: 'Next month' }).click();
+  await expect(selected.first()).toHaveAttribute('aria-label', last!);
+  await expect(panel).not.toContainText(/NaN|Infinity|undefined/);
+  expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await panel.getByRole('button', { name: '3 months' }).click();
+  // A flat SVG polyline has a zero-height bounding box even when its stroke is painted.
+  await expect(panel.locator('svg').first()).toBeVisible();
+  await expect(panel.locator('polyline').first()).toHaveAttribute('points', /^0,30 .*400,/);
+});
+
+test('Today discloses a missing active history without substituting the frozen strategy', async ({ page }) => {
+  await installMembershipFixture(page, { loading: false, isPro: false, user: null }, { ownerOnlyStrategies: true });
+  await page.route('**/formal-model-runs/us_ranker/**/nav.json*', route => route.fulfill({ status: 503, body: '' }));
+  await page.goto('/#/app');
+  const panel = page.getByRole('region', { name: 'Performance vs benchmark' });
+  await expect(panel.getByRole('status')).toContainText('History unavailable for US x1.3.');
+  await expect(panel.getByRole('link')).toHaveCount(2);
+  await expect(panel).not.toContainText('CN_27');
 });
