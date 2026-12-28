@@ -15,7 +15,7 @@ import pandas as pd
 from src.data.fundamentals.ashare_public_financials import AsharePublicFinancialClient
 from src.research.cloud_exchange import ExchangeError, verify
 from src.research.comprehensive_bundle import inventory_archive, local_history_pack, verify_local_history
-from src.research.dataset_inventory import inspect_security
+from src.research.dataset_inventory import coincident_flat_sessions, inspect_security
 from src.research.comprehensive_dataset import approved_pack
 from src.research.source_archive_recovery import inspect_market_archive
 
@@ -110,6 +110,29 @@ class P2DatasetBundleTest(unittest.TestCase):
                      'sha256': hashlib.sha256(content).hexdigest()}]}
         with self.assertRaisesRegex(ExchangeError, 'inner component file SHA'):
             inventory_archive(path, record, authority)
+
+    def test_flat_zero_clusters_keep_suspensions_and_ignore_references(self):
+        first, second, third = '2026-04-15', '2026-04-16', '2026-04-17'
+        days = [first, second, third]
+
+        def inspect(name, role='selected_pool_candidate', terminal=None):
+            bars = [dict(date=d, open=8, high=8, low=8, close=8, volume=0)
+                    for d in [first, first, second, third, '2026-04-18']]
+            bars[2]['volume'] = 20
+            bars[3]['high'] = 9
+            return inspect_security({'symbol': name, 'roles': [role], 'bars': bars},
+                                    days, first, third, terminal)
+
+        a = inspect('A')
+        self.assertEqual(a['flat_zero_volume_sessions'], [first])
+        self.assertEqual(a['zero_volume_rows'], 4)
+        self.assertEqual(a['valid_ohlcv_rows'], 5)
+        self.assertEqual(a['duplicate_dates'], [first])
+        self.assertFalse(a['historical_completeness_certified'])
+        self.assertEqual(inspect('C', terminal='2026-04-14')['flat_zero_volume_sessions'], [])
+        self.assertEqual(coincident_flat_sessions([a, a, inspect('R', 'reference')]), [])
+        self.assertEqual(coincident_flat_sessions([inspect('B'), a, a]),
+                         [{'date': first, 'count': 2, 'symbols': ['A', 'B']}])
 
     def test_symbol_presence_does_not_hide_prefix_interior_or_non_session_gaps(self):
         row = {'open': 1.0, 'high': 2.0, 'low': 1.0, 'close': 1.5, 'volume': 10.0}
