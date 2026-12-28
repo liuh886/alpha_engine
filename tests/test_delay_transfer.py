@@ -150,6 +150,7 @@ def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
             "asymmetry_protocol.json",
             "timing_protocol.json",
             "peer_protocol.json",
+            "state_protocol.json",
         }
         assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
         assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
@@ -322,3 +323,42 @@ def test_peer_pin_and_single_market(tmp_path):
     assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 118
     with pytest.raises(ValueError, match="Protocol mismatch"):
         dt.run_peer(cfg, dict(us=None, cn=None), tmp_path / "wrong")
+
+
+@pytest.mark.parametrize("scale,sign", [(2, -1), (0.5, 1)])
+def test_state_signal_separates_recent_market_from_prior_and_removes_beta(scale, sign):
+    m = np.tile([-0.02, 0.01, -0.01, 0.02], 15)
+    m[-20:] *= scale
+
+    def prices(r):
+        return np.cumprod(np.r_[1, 1 + r])
+
+    benchmark = pd.Series(prices(m))
+    # Orthogonal to both slopes within each 20-session block.
+    shock = np.tile(
+        np.r_[[0.003, -0.003, 0.003, -0.003, -0.003, 0.003, -0.003, 0.003], np.zeros(12)], 3
+    )
+    c = pd.DataFrame(dict(linear=prices(m), mixed=prices(m + shock)))
+    fit, _ = dt.market_asymmetry(c, c, benchmark)
+    audit = {}
+    scores = dt.state_scores(fit, benchmark, audit)
+    assert list(scores.index) == ["mixed"]
+    assert scores.mixed == pytest.approx(sign * shock[-20:].std())
+    assert audit["recent_sd"] == pytest.approx(scale * audit["prior_sd"])
+
+
+def test_both_states_must_pass_and_no_substitution(tmp_path):
+    from scripts.prepare_residual_study import STATE_PROTOCOL
+
+    cfg = validate_research_protocol(json.loads(STATE_PROTOCOL.read_bytes()))
+    assert protocol_sha256(cfg) == dt.STATE_PIN
+    assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 2 == 120
+    with pytest.raises(ValueError, match="Protocol mismatch"):
+        dt.run_state(cfg, dict(us=None), tmp_path / "wrong")
+    ledger = {i: dict(state="expansion" if i < 20 else "other") for i in range(40)}
+    diag = {i: dict(ic=0.01) for i in ledger}
+    assert dt.state_summary(ledger, diag)[1]
+    diag[39]["ic"] = -0.3
+    assert not dt.state_summary(ledger, diag)[1]
+    del diag[39]
+    assert not dt.state_summary(ledger, diag)[1]

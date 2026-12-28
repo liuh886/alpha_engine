@@ -27,6 +27,7 @@ from src.research.research_protocol import protocol_sha256, validate_research_pr
 
 PIN = "b6460ae916e42004524361310781a2911ac36cbc063af751b15ecf91952296ee"
 VOLUME_PIN = "1e9fb2465fa42c2fd77a986db6115e4e1274c34bb30c97cb5f4e0da5a33d7511"
+STATE_PIN = "961db06eaa6a77557243f83c20b935657c1d02194910562c294a512e342b27e0"
 PEER_PIN = "400ff45ab248a1c18546b48b1081d620b53a393a0be3807a462de248d54fb098"
 TIMING_PIN = "fc41a12b9f719f511c2d1910358bb4a2811e8644e03d3cf9eb51f826986c0b1c"
 ASYMMETRY_PIN = "0cabec7af71a32d465222c50152fcf48faee42d2d37437bf00b2fc5034d23273"
@@ -146,7 +147,27 @@ def market_asymmetry(history, volume, benchmark):
     ids = vol.index[vol > 1e-12]
     coef = np.linalg.lstsq(x, r.loc[:, ids].to_numpy(), rcond=None)[0]
     frame = pd.DataFrame(dict(beta=coef[1], gamma=coef[2], vol=vol.loc[ids]), index=ids)
+    frame["residual_sd"] = (r.loc[:, ids].to_numpy()[-20:] - x[-20:] @ coef).std(axis=0)
     return frame.loc[np.isfinite(frame).all(axis=1)], good
+
+
+def state_scores(exposure, benchmark, audit):
+    m = benchmark.pct_change(fill_method=None).iloc[1:].to_numpy()
+    checked(len(m) == 60 and np.isfinite(m).all(), "Invalid state window")
+    recent, prior = float(m[-20:].std()), float(m[:-20].std())
+    expansion = recent > prior
+    audit.update(state="expansion" if expansion else "other", recent_sd=recent, prior_sd=prior)
+    sd = exposure.residual_sd
+    return sd[sd > 1e-12] * (-1 if expansion else 1)
+
+
+def state_summary(ledger, diagnostics):
+    summary = {}
+    for state in ("expansion", "other"):
+        values = [row["ic"] for day, row in diagnostics.items() if ledger[day]["state"] == state]
+        summary[state] = dict(n=len(values), mean_ic=float(np.mean(values)) if values else None)
+    checked(sum(s["n"] for s in summary.values()) == len(diagnostics), "Unknown volatility state")
+    return summary, all(s["n"] >= 20 and s["mean_ic"] > 0 for s in summary.values())
 
 
 def peer_profit(history, benchmark, filings):
@@ -196,6 +217,7 @@ class ControlledForecast:
             return None
         exposure = None
         timing = None
+        conditional = self.column == "risk.state_residual_volatility"
         peer = self.column == "filing.peer_profitability"
         if peer or self.column == "filing.earlier_yoy":
             window = 81 if peer else 21
@@ -212,7 +234,7 @@ class ControlledForecast:
                 columns=["assets", "prior", "earlier", "period", "profitability", "disclosed"],
             )
             scores = timing.earlier.reindex(good.index[good])
-        elif self.column == "exposure.market_asymmetry60":
+        elif conditional or self.column == "exposure.market_asymmetry60":
             history = closes.tail(61)
             exposure, good = market_asymmetry(history, volumes.tail(61), ref.close.tail(61))
             if exposure is None:
@@ -220,7 +242,9 @@ class ControlledForecast:
                     blocked="benchmark_support", missing={"history": good.index[~good].tolist()}
                 )
                 return None
-            scores = exposure.gamma
+            scores = (
+                state_scores(exposure, ref.close.tail(61), audit) if conditional else exposure.gamma
+            )
         else:
             checked(self.column == "volume.return_surprise_corr20", "Unexpected controlled factor")
             history = closes.tail(40)
@@ -269,6 +293,8 @@ class ControlledForecast:
                 controls[field] = data[field].rank(pct=True)
         if exposure is not None:
             x = exposure.loc[ids]
+            if conditional:
+                controls["asymmetry"] = x.gamma.rank(pct=True)
             controls["linear_beta"] = x.beta.rank(pct=True)
             controls["volatility"] = x.vol.rank(pct=True)
             audit.update(
@@ -429,6 +455,7 @@ def study(path, sample, protocol):
         ASYMMETRY_PIN: ControlledForecast,
         TIMING_PIN: ControlledForecast,
         PEER_PIN: ControlledForecast,
+        STATE_PIN: ControlledForecast,
     }
     predictor = predictor_class[protocol_sha256(protocol)](sample, cfg)
     panels, labels, mom, bench, ledger, diagnostics = screen(
@@ -438,7 +465,11 @@ def study(path, sample, protocol):
     scheduled = sum(d >= TEST_START for d in ledger)
     coverage = len(labels) / scheduled
     reports, family = evaluate(spec, panels, labels, mom, bench, diagnostics)
-    for result in reports.values():
+    for key, result in reports.items():
+        if protocol_sha256(protocol) == STATE_PIN:
+            result["states"], result["checks"]["state_consistency"] = state_summary(
+                ledger, diagnostics[key]
+            )
         result["bonferroni_p"] = min(1.0, result["p"] * cfg["maximum_trials"])
         result["checks"]["bonferroni"] = result["bonferroni_p"] < 0.05
         result["checks"]["coverage"] = coverage >= 0.70
@@ -481,6 +512,10 @@ def run_timing(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
 
 def run_peer(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
     _run(protocol, inputs, target, PEER_PIN)
+
+
+def run_state(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
+    _run(protocol, inputs, target, STATE_PIN)
 
 
 def _run(protocol, inputs, target, pin):

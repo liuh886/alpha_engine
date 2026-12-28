@@ -19,8 +19,16 @@ from src.research.trial_registry import list_trial_attempts
 
 from scripts.residual_study_worker import PROTOCOL_PINS
 from scripts.volatility_transfer import PIN as RISK_PIN
-from scripts.delay_transfer import PIN as DELAY_PIN, VOLUME_PIN, ASYMMETRY_PIN, TIMING_PIN, PEER_PIN
+from scripts.delay_transfer import (
+    PIN as DELAY_PIN,
+    VOLUME_PIN,
+    ASYMMETRY_PIN,
+    TIMING_PIN,
+    PEER_PIN,
+    STATE_PIN,
+)
 
+STATE_PROTOCOL = Path("configs/research_protocols/volatility_state_v1_20261228.json")
 PEER_PROTOCOL = Path("configs/research_protocols/peer_profit_v1_20261228.json")
 TIMING_PROTOCOL = Path("configs/research_protocols/filing_timeliness_v1_20261228.json")
 ASYMMETRY_PROTOCOL = Path("configs/research_protocols/market_asymmetry_v1_20261228.json")
@@ -65,6 +73,7 @@ def pinned_protocols() -> dict[str, dict]:
         ("asymmetry", ASYMMETRY_PROTOCOL, ASYMMETRY_PIN),
         ("timing", TIMING_PROTOCOL, TIMING_PIN),
         ("peer", PEER_PROTOCOL, PEER_PIN),
+        ("state", STATE_PROTOCOL, STATE_PIN),
     ):
         cfg = validate_research_protocol(json.loads(path.read_bytes()))
         if protocol_sha256(cfg) != pin:
@@ -103,6 +112,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
             ASYMMETRY_PROTOCOL,
             TIMING_PROTOCOL,
             PEER_PROTOCOL,
+            STATE_PROTOCOL,
             Path(__file__),
         ]
         if subprocess.check_output(["git", "status", "--porcelain", "--", *tracked]):
@@ -187,6 +197,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
         ASYMMETRY_PROTOCOL,
         TIMING_PROTOCOL,
         PEER_PROTOCOL,
+        STATE_PROTOCOL,
         library,
         Path("scripts/prepare_residual_study.py"),
         *modules,

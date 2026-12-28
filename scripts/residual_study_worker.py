@@ -547,8 +547,13 @@ def run():
         "market_asymmetry",
         "filing_timeliness",
         "peer_profit",
+        "volatility_state",
     }:
-        if paired == "peer_profit":
+        if paired == "volatility_state":
+            from scripts.delay_transfer import run_state as transfer
+
+            filename, result = "state_protocol.json", "state-results.json"
+        elif paired == "peer_profit":
             from scripts.delay_transfer import run_peer as transfer
 
             filename, result = "peer_protocol.json", "peer-results.json"
