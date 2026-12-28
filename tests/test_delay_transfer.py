@@ -151,6 +151,7 @@ def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
             "timing_protocol.json",
             "peer_protocol.json",
             "state_protocol.json",
+            "cash_protocol.json",
         }
         assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
         assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
@@ -374,3 +375,50 @@ def test_state_reserves_other_market_without_using_its_result():
     assert padded_family([0.02], cfg, reserved=1) == [0.02] + [1.0] * 119
     with pytest.raises(ValueError, match="Trial count mismatch"):
         padded_family([0.02, 0.01], cfg, reserved=1)
+
+
+def test_annual_cash_requires_original_same_duration_and_conservative_availability():
+    from datetime import date
+    from scripts.annual_cash import annual_cash, FLOW, INCOME
+
+    base = dict(
+        start="2024-01-01", end="2024-12-31", filed="2025-02-01", accn="original", form="10-K"
+    )
+    fields = {
+        FLOW: [dict(base, val=12)],
+        INCOME: [dict(base, val=10)],
+        "Assets": [dict(base, val=100)],
+    }
+    signal = date(2025, 2, 3)
+    assert annual_cash(fields, date(2025, 2, 2))[0] is None
+    assert annual_cash(fields, signal)[0] == dict(assets=100, roa=0.1, cash=0.02)
+    assert annual_cash({}, signal)[0] is None
+    for key, value, reason in [
+        ("accn", "other", "document"),
+        ("start", "2024-01-02", "duration"),
+        ("form", "10-K/A", "amended"),
+    ]:
+        other = {**fields, FLOW: [dict(fields[FLOW][0], **{key: value})]}
+        assert annual_cash(other, signal) == (None, reason)
+    future = dict(fields[FLOW][0], form="10-K/A", filed="2025-03-01", val=999)
+    updated = {**fields, FLOW: fields[FLOW] + [future]}
+    assert annual_cash(updated, signal) == annual_cash(fields, signal)
+    assert annual_cash(updated, date(2025, 3, 4)) == (None, "amended")
+    assert annual_cash({**fields, FLOW: fields[FLOW] * 2}, signal) == (None, "missing_or_duplicate")
+    newer = dict(base, start="2025-01-01", end="2025-12-31", filed="2026-02-01", accn="next", val=4)
+    assert annual_cash({**fields, FLOW: fields[FLOW] + [newer]}, date(2026, 2, 4)) == (
+        None,
+        "missing_or_duplicate",
+    )
+
+
+def test_cash_rejects_replaced_extract(tmp_path):
+    from scripts.prepare_residual_study import CASH_PROTOCOL
+
+    cfg = validate_research_protocol(json.loads(CASH_PROTOCOL.read_bytes()))
+    assert protocol_sha256(cfg) == dt.CASH_PIN
+    assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 121
+    bad = tmp_path / "bad"
+    bad.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="Cash extract mismatch"):
+        dt.run_cash(cfg, dict(us=None, cash=bad), tmp_path / "wrong")
