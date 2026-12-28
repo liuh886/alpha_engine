@@ -35,6 +35,12 @@ def inspect_security(payload: dict, sessions: list[str], requested_start: str,
     first, last = (valid_dates[0], valid_dates[-1]) if valid_dates else (None, None)
     expected_end = min(cutoff, terminal_date) if terminal_date else cutoff
     expected = [s for s in sessions if requested_start <= s <= expected_end]
+    # Zero volume can be a legitimate suspension. Keep these rows and expose
+    # cross-security coincidences for source review without inferring a cause.
+    flat_zero = {
+        str(r.get('time', r.get('date', ''))) for r in valid
+        if r['volume'] == 0 and r['open'] == r['high'] == r['low'] == r['close']
+    }
     observed = set(valid_dates)
     interior = [s for s in expected if first and last and first <= s <= last and s not in observed]
     factors = {}
@@ -53,6 +59,7 @@ def inspect_security(payload: dict, sessions: list[str], requested_start: str,
         'ohlc_order_violations': sum(
             r['low'] > min(r['open'], r['close'], r['high']) + 1e-7 or
             r['high'] < max(r['open'], r['close'], r['low']) - 1e-7 for r in valid),
+        'flat_zero_volume_sessions': sorted(flat_zero.intersection(expected)),
         'zero_volume_rows': sum(r.get('volume') == 0 for r in bars),
         'duplicate_dates': sorted(t for t, n in Counter(times).items() if n > 1),
         'dates_sorted': times == sorted(times),
@@ -70,6 +77,21 @@ def inspect_security(payload: dict, sessions: list[str], requested_start: str,
         'source_csv_sha256': payload.get('source_csv_sha256'),
         'historical_completeness_certified': False,
     }
+
+
+def coincident_flat_sessions(securities: list[dict]) -> list[dict]:
+    """Review multi-name flat bars in one market. This does not certify a data error."""
+    by_day: dict[str, set[str]] = {}
+    for security in securities:
+        if 'selected_pool_candidate' not in security['roles']:
+            continue
+        for day in security['flat_zero_volume_sessions']:
+            by_day.setdefault(day, set()).add(security['symbol'])
+    return [
+        {'date': day, 'count': len(names), 'symbols': sorted(names)}
+        for day, names in sorted(by_day.items(), key=lambda pair: (-len(pair[1]), pair[0]))
+        if len(names) > 1
+    ]
 
 
 def audit_market(root: Path, catalog: dict) -> dict:
@@ -110,6 +132,7 @@ def audit_market(root: Path, catalog: dict) -> dict:
         'candidate_ohlcv_symbols': sum(s['valid_ohlcv_rows'] > 0 for s in candidates),
         'earliest_observed_candidate': min(s['first_valid_session'] for s in candidates if s['first_valid_session']),
         'latest_observed_candidate': max(s['last_valid_session'] for s in candidates if s['last_valid_session']),
+        'coincident_flat_zero_volume_sessions': coincident_flat_sessions(candidates),
         'candidate_rows': sum(s['row_count'] for s in candidates),
         'symbols_with_interior_gaps': [s['symbol'] for s in candidates if s['missing_interior_sessions']],
         'symbols_with_prefix_limits': [s['symbol'] for s in candidates if s['missing_prefix_sessions']],
