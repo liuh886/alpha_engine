@@ -26,6 +26,7 @@ from src.research.cloud_exchange import verify
 from src.research.research_protocol import protocol_sha256, validate_research_protocol
 
 PIN = "b6460ae916e42004524361310781a2911ac36cbc063af751b15ecf91952296ee"
+VOLUME_PIN = "1e9fb2465fa42c2fd77a986db6115e4e1274c34bb30c97cb5f4e0da5a33d7511"
 TEST_START = "2023-01-01"
 
 
@@ -99,6 +100,78 @@ def book_size(history, signal, market):
         return prior[0] if prior else np.nan
     prior = report_at(history, signal)
     return prior[1] if prior else np.nan
+
+
+def volume_surprise(history, volume):
+    # Each volume baseline ends strictly before that day.
+    checked(
+        len(history) == 40
+        and history.index.equals(volume.index)
+        and history.columns.equals(volume.columns),
+        "Misaligned 40-session history",
+    )
+    good = ((history > 0) & np.isfinite(history) & (volume > 0) & np.isfinite(volume)).all()
+    v = volume.loc[:, good].astype(float)
+    abnormal = np.log(v / v.shift(1).rolling(20).median()).tail(20)
+    returns = history.loc[:, good].pct_change(fill_method=None).tail(20)
+    variable = (returns.std() > 1e-12) & (abnormal.std() > 1e-12)
+    scores = returns.loc[:, variable].corrwith(abnormal.loc[:, variable])
+    return scores[np.isfinite(scores)], good
+
+
+class VolumeForecast:
+    def __init__(self, sample, cfg):
+        self.sample = sample
+        self.column = cfg["primary_model"]
+        self.caps = cfg["statistics"]["cap_outliers"]
+
+    def __call__(self, audit, closes, opens, volumes, ref, sectors, events):
+        d = closes.index[-1]
+        checked(d < audit["entry"] < audit["exit"], "Invalid clock")
+        if d < TEST_START:
+            audit["blocked"] = "warmup"
+            return None
+        history = closes.tail(40)
+        scores, good = volume_surprise(history, volumes.tail(40))
+        assets = pd.Series(
+            {
+                s: book_size(events.get(s, []), date.fromisoformat(d), self.sample["market"])
+                for s in scores.index
+            },
+            dtype=float,
+        )
+        size = assets[np.isfinite(assets) & (assets > 0)]
+        ids = size.index
+        audit.update(
+            n=len(ids),
+            missing={
+                "history": good.index[~good].tolist(),
+                "constant_or_invalid": good.index[good].difference(scores.index).tolist(),
+                "statement": scores.index.difference(ids).tolist(),
+            },
+        )
+        if len(ids) < self.sample["minimum_symbols"]:
+            audit["blocked"] = "coverage"
+            return None
+        controls = pd.get_dummies(sectors.loc[ids], dtype=float)
+        controls["book_size"] = np.log(size).rank(pct=True)
+        for horizon in (5, 20):
+            controls[str(horizon)] = (
+                history.loc[d, ids] / history.iloc[-horizon - 1].loc[ids] - 1
+            ).rank(pct=True)
+        frame = scores.loc[ids].to_frame(self.column)
+        lo, hi = self.caps
+        clipped = frame.clip(frame.quantile(lo), frame.quantile(hi), axis=1)
+        try:
+            return [
+                pd.DataFrame(neutral_components(f, controls), index=ids, columns=[self.column])
+                for f in (frame, clipped)
+            ]
+        except ValueError as exc:
+            if str(exc) != "Degenerate residual factor":
+                raise
+            audit["blocked"] = "degenerate"
+            return None
 
 
 class DelayForecast:
@@ -234,7 +307,9 @@ def study(path, sample, protocol):
         eligibility={"minimum_symbols": sample["minimum_symbols"]},
     )
     spec["protocol"] = cfg
-    predictor = DelayForecast(sample, cfg)
+    predictor = (VolumeForecast if protocol_sha256(protocol) == VOLUME_PIN else DelayForecast)(
+        sample, cfg
+    )
     panels, labels, mom, bench, ledger, diagnostics = screen(
         spec, price, ref, events, None, forecaster=predictor
     )
@@ -256,7 +331,9 @@ def study(path, sample, protocol):
         revision=manifest["repo_revision"],
         scheduled=scheduled,
         complete=len(labels),
-        training_exclusions=predictor.models[0].excluded,
+        training_exclusions=predictor.models[0].excluded
+        if isinstance(predictor, DelayForecast)
+        else {},
         ledger=ledger,
         family=family,
         results=reports,
@@ -266,8 +343,16 @@ def study(path, sample, protocol):
 
 
 def run(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
+    _run(protocol, inputs, target, PIN)
+
+
+def run_volume(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
+    _run(protocol, inputs, target, VOLUME_PIN)
+
+
+def _run(protocol, inputs, target, pin):
     frozen = validate_research_protocol(protocol)
-    checked(protocol_sha256(frozen) == PIN and set(inputs) == {"us", "cn"}, "Protocol mismatch")
+    checked(protocol_sha256(frozen) == pin and set(inputs) == {"us", "cn"}, "Protocol mismatch")
     checked(not target.exists(), "Verify the existing result first")
     results = {}
     for key in ("sample", "replication"):
@@ -277,7 +362,7 @@ def run(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
         print("Study complete", market, flush=True)
     receipt = dict(
         study_id=frozen["protocol_id"],
-        protocol_sha256=PIN,
+        protocol_sha256=pin,
         classification="retrospective",
         research_only=True,
         trade_ready=False,

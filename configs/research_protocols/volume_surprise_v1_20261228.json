@@ -1,0 +1,89 @@
+{
+  "schema_version": "research_protocol_v1",
+  "protocol_id": "volume_surprise_v1_20261228",
+  "preregistered_at_utc": "2026-12-28T07:47:53Z",
+  "research_only": true,
+  "trade_ready": false,
+  "hypothesis": "Stocks whose high-volume surprises coincide with positive daily returns continue outperforming over ten sessions. Selling pressure or mechanical volume changes can invalidate this directional hypothesis. Historical diagnostics only.",
+  "direction": "positive",
+  "candidate_factors": [
+    "volume.return_surprise_corr20"
+  ],
+  "primary_model": "volume.return_surprise_corr20",
+  "trial_family": "volume_surprise_v1",
+  "holding_period_sessions": 10,
+  "primary_metric": "mean_rank_ic_and_net_basket_excess_in_both_markets",
+  "screened_variants": [
+    "Positive correlation in US87 and independently in CN130"
+  ],
+  "sample": {
+    "market": "us",
+    "pool_id": "us_selected_equities_v2",
+    "start": "2021-04-06",
+    "end": "2026-11-10",
+    "as_of_cutoff": "2026-11-10",
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "classification_note": "Fixed selected pool, reconstructed filings and static sectors. This study is a historical test only. The separate US momentum holdout stays locked.",
+    "archive_sha256": "15466c31bfb63fcb42bfe66f6ad282e90631be2320486193ce1672c3d8f8078e",
+    "minimum_symbols": 45,
+    "benchmark": "QQQ",
+    "base_cost_bps": 30
+  },
+  "replication": {
+    "market": "cn",
+    "pool_id": "cn_selected_equities_v3",
+    "start": "2021-04-06",
+    "end": "2026-11-27",
+    "as_of_cutoff": "2026-11-27",
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "archive_sha256": "ea8342c5378efb174a6c2df1eb47f30ca93a1088b11dd571ab9cf7066dc16fb1",
+    "minimum_symbols": 90,
+    "benchmark": "000300",
+    "base_cost_bps": 40
+  },
+  "label": {
+    "definition": "next_10_session_open_to_open_return",
+    "entry_price": "t_plus_1_session_open",
+    "exit_price": "t_plus_11_session_open",
+    "purge_overlap_sessions": 10
+  },
+  "tradable_time": "next_open",
+  "costs": {
+    "base_cost_bps": 30,
+    "stress_multipliers": [
+      1,
+      2,
+      3
+    ],
+    "definition": "Round trip applied to half-L1 turnover. Use 30 bps for US and 40 for CN, matching prior studies. Also charge full liquidation and re-entry every period at double cost."
+  },
+  "baselines": [
+    "equal_weight_pool_on_identical_names",
+    "cost_matched_20_day_momentum_top_quintile",
+    "local_reference"
+  ],
+  "eligibility": "Use both pinned retrospective exchanges. Signal at session indices 60, 70 and every ten sessions thereafter. Require 40 consecutive eligible positive finite closes and volumes, nonconstant returns and surprises, positive disclosed assets under the original disclosure rules, and the existing minimum cross-section. Missing entry or exit anywhere in the cohort blocks the entire period. No imputation or substitution. Action-related volume discontinuities are not independently certified. Keep the existing US momentum holdout sealed.",
+  "transform": "For each of the last 20 sessions take close-to-close simple return and log(volume / median of the preceding 20 volumes excluding that session)). Compute their Pearson correlation. Regress cross-sectional percentile ranks on sector dummies, ranked log assets and ranked trailing 5 and 20 session returns, then standardize residuals. Repeat with raw correlations clipped to the stated quantiles as a stress check only.",
+  "training": "No predictive fit or parameter selection. Only contemporaneous control removal. Report all scheduled signals from January 2023 onward and preserve earlier turnover history only if evaluated. The first scored basket starts at full turnover.",
+  "prior_trial_count": 113,
+  "maximum_trials": 114,
+  "statistics": {
+    "seed": 42,
+    "bootstrap_iterations": 10000,
+    "bootstrap_block_size": 5,
+    "maximum_fdr": 0.1,
+    "minimum_dsr": 0.95,
+    "minimum_windows": 60,
+    "minimum_stress_windows": 24,
+    "minimum_positive_years": 4,
+    "minimum_ic": 0,
+    "cap_outliers": [
+      0.025,
+      0.975
+    ],
+    "method": "One directional hypothesis in two markets following 112 previously budgeted slots. Use the existing moving-block, DSR and BH calculation with other slots assigned p=1 and require the one-sided p times 114 below 0.05. Scoped count cannot include every prior historical idea."
+  },
+  "elimination_rule": "Require both market screens to pass every gate. Require 60 complete windows and at least 70% coverage, lower 95% block IC bound above zero, positive mean IC in all four years, q below 0.10, Bonferroni p below 0.05, excess DSR at least 0.95, positive double-cost excess against both EW and momentum, positive winsorized IC and positive double-cost full-turnover EW excess over at least 24 dates where all baskets pass the existing opening-gap and volume stress. Reject any missing check, sign reversal, secondary substitution or data change. No factor reclassification or auto-promotion. This is not prospective alpha verification."
+}

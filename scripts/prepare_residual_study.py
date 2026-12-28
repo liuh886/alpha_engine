@@ -19,8 +19,9 @@ from src.research.trial_registry import list_trial_attempts
 
 from scripts.residual_study_worker import PROTOCOL_PINS
 from scripts.volatility_transfer import PIN as RISK_PIN
-from scripts.delay_transfer import PIN as DELAY_PIN
+from scripts.delay_transfer import PIN as DELAY_PIN, VOLUME_PIN
 
+VOLUME_PROTOCOL = Path("configs/research_protocols/volume_surprise_v1_20261228.json")
 DELAY_PROTOCOL = Path("configs/research_protocols/cross_sectional_delay_v1_20261228.json")
 REFERENCE = Path("configs/pools/reference_instrument_registry_v1.yaml")
 WORKER = Path("scripts/residual_study_worker.py")
@@ -49,7 +50,7 @@ def runtime_modules() -> list[Path]:
     return modules
 
 
-def pinned_protocols() -> tuple[dict, dict]:
+def pinned_protocols() -> tuple[dict, dict, dict]:
     risk = validate_research_protocol(json.loads(RISK_PROTOCOL.read_bytes()))
     library = Path(risk["library"])
     if protocol_sha256(risk) != RISK_PIN or digest(library) != risk["library_sha256"]:
@@ -57,17 +58,21 @@ def pinned_protocols() -> tuple[dict, dict]:
     delay = validate_research_protocol(json.loads(DELAY_PROTOCOL.read_bytes()))
     if protocol_sha256(delay) != DELAY_PIN:
         raise ValueError("Delay protocol mismatch")
-    return risk, delay
+    volume = validate_research_protocol(json.loads(VOLUME_PROTOCOL.read_bytes()))
+    if protocol_sha256(volume) != VOLUME_PIN:
+        raise ValueError("Volume protocol mismatch")
+    return risk, delay, volume
 
 
 def pack_runtime(destination: Path) -> Path:
     # No data access. The paired studies must retain their original sealed inputs.
     modules = runtime_modules()
-    risk, delay = pinned_protocols()
+    risk, delay, volume = pinned_protocols()
     destination.mkdir(parents=True, exist_ok=True)
     runtime = destination / "runtime.zip"
     with ZipFile(runtime, "x", ZIP_DEFLATED) as z:
         z.writestr("risk_protocol.json", json.dumps(risk, sort_keys=True, allow_nan=False))
+        z.writestr("volume_protocol.json", json.dumps(volume, sort_keys=True, allow_nan=False))
         z.writestr("delay_protocol.json", json.dumps(delay, sort_keys=True, allow_nan=False))
         for package in ("src", "src/research", "src/factor_api", "scripts"):
             z.writestr(package + "/__init__.py", "")
@@ -80,7 +85,13 @@ def prepare(destination: Path, protocol_id: str) -> None:
     if protocol_id == "paired_runtime":
         if destination.resolve().is_relative_to(Path.cwd().resolve()):
             raise ValueError("Choose an exchange outside the checkout")
-        tracked = [*runtime_modules(), DELAY_PROTOCOL, RISK_PROTOCOL, Path(__file__)]
+        tracked = [
+            *runtime_modules(),
+            DELAY_PROTOCOL,
+            RISK_PROTOCOL,
+            VOLUME_PROTOCOL,
+            Path(__file__),
+        ]
         if subprocess.check_output(["git", "status", "--porcelain", "--", *tracked]):
             raise ValueError("Commit the reviewed study code before packaging")
         print("AE_RUNTIME_SHA256=" + digest(pack_runtime(destination)))
@@ -105,7 +116,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
     study = Path("artifacts/research_studies") / protocol_id
     if study.exists():
         raise FileExistsError("Review the existing study directory before preparing any inputs")
-    risk, _ = pinned_protocols()
+    risk, _, _ = pinned_protocols()
     library = Path(risk["library"])
     count, benchmark, calendar, group = (
         (130, "000300", "XSHG", "symbols") if market == "cn" else (87, "QQQ", "XNYS", "records")
@@ -159,6 +170,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
         config,
         RISK_PROTOCOL,
         DELAY_PROTOCOL,
+        VOLUME_PROTOCOL,
         library,
         Path("scripts/prepare_residual_study.py"),
         *modules,
