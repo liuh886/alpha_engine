@@ -146,6 +146,7 @@ def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
         assert set(archive.namelist()) == files | packages | {
             "risk_protocol.json",
             "delay_protocol.json",
+            "volume_protocol.json",
         }
         assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
         assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
@@ -166,3 +167,40 @@ def test_paired_exchange_refuses_checkout_and_drift(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Delay protocol"):
         prep.pack_runtime(tmp_path)
     assert not (tmp_path / "runtime.zip").exists()
+
+
+def test_volume_surprise_preceding_median_and_exclusions():
+    import statistics
+
+    rng = np.random.default_rng(1228)
+    c = pd.DataFrame(np.exp(rng.normal(0, 0.03, (40, 4)).cumsum(0)), columns=list("abcd"))
+    v = pd.DataFrame(rng.uniform(10, 100, (40, 4)), columns=c.columns)
+    v.loc[39, "a"] = 900
+    v.loc[0, "b"] = 0
+    v["c"] = 20
+    c.loc[38, "d"] = np.nan
+    x, good = dt.volume_surprise(c, v)
+    assert list(x.index) == ["a"]
+    assert good.tolist() == [True, False, True, False]
+    ret = [c.a[i] / c.a[i - 1] - 1 for i in range(20, 40)]
+    abnormal = [np.log(v.a[i] / statistics.median(v.a.iloc[i - 20 : i])) for i in range(20, 40)]
+    assert x["a"] == pytest.approx(statistics.correlation(ret, abnormal))
+    with pytest.raises(ValueError, match="Misaligned"):
+        dt.volume_surprise(c, v.iloc[::-1])
+
+
+def test_volume_protocol_rejects_substitution(tmp_path):
+    from scripts.prepare_residual_study import VOLUME_PROTOCOL
+
+    cfg = validate_research_protocol(json.loads(VOLUME_PROTOCOL.read_bytes()))
+    assert protocol_sha256(cfg) == dt.VOLUME_PIN
+    assert cfg["prior_trial_count"] + 1 == cfg["maximum_trials"] == 114
+    assert cfg["sample"]["end"] < "2026-11-20"
+    for market in ["sample", "replication"]:
+        assert cfg[market]["archive_sha256"] == frozen()[market]["archive_sha256"]
+    inputs = dict(us=None, cn=None)
+    with pytest.raises(ValueError, match="Protocol mismatch"):
+        dt.run(cfg, inputs, tmp_path / "wrong")
+    cfg["direction"] = "negative"
+    with pytest.raises(ValueError, match="Protocol mismatch"):
+        dt.run_volume(cfg, inputs, tmp_path / "wrong")

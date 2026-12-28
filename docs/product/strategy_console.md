@@ -80,7 +80,12 @@ Upload `runtime.zip` and the two sealed archives. Set `AE_RUNTIME_SHA256`
 from this packaging run. Pass the original `AE_US_SHA256`, `AE_CN_SHA256`
 and the chosen `AE_STUDY` in place of `AE_INPUT_SHA256`.
 `volatility_transfer` writes `volatility.json` and `delay_transfer` writes
-`delay-results.json`. Single-market runs write `result.json`.
+`delay-results.json`. The fixed `volume_surprise` screen writes
+`volume-results.json` using the same two sealed inputs. Its positive
+direction, lagged median and 114 comparison slots are fixed in
+`configs/research_protocols/volume_surprise_v1_20261228.json`. Treat volume
+discontinuities and any unverified historical action adjustments as
+limitations. Single-market runs write `result.json`.
 On a connection loss check for the result before retrying.
 Compare remote and local digests, verify the protocol, cutoffs, complete
 variant set and flags, then record each outcome with

@@ -525,8 +525,12 @@ def run():
     from src.research.cloud_exchange import verify
 
     paired = os.environ.get("AE_STUDY")
-    if paired in {"volatility_transfer", "delay_transfer"}:
-        if paired == "delay_transfer":
+    if paired in {"volatility_transfer", "delay_transfer", "volume_surprise"}:
+        if paired == "volume_surprise":
+            from scripts.delay_transfer import run_volume as transfer
+
+            filename, result = "volume_protocol.json", "volume-results.json"
+        elif paired == "delay_transfer":
             from scripts.delay_transfer import run as transfer
 
             filename, result = "delay_protocol.json", "delay-results.json"
