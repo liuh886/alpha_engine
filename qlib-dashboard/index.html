@@ -25,7 +25,8 @@
   </noscript>
   <link rel="stylesheet" href="./account-integration.css" />
   <style>
-    #console-boot { max-width: 30rem; margin: 20vh auto; padding: 1.5rem; color: #183151; font: 16px/1.6 system-ui, sans-serif; }
+    #root:not(:empty) + #console-boot { display: none; }
+    #console-boot { max-width: 30rem; margin: 20vh auto; padding: 1.5rem; background: #f7f9fc; color: #183151; font: 16px/1.6 system-ui, sans-serif; }
     #console-boot button { margin-top: .75rem; padding: .55rem 1rem; color: #fff; background: #163969; border: 0; border-radius: .3rem; font: inherit; cursor: pointer; }
     @supports (padding: env(safe-area-inset-top)) {
       .research-app-shell {
@@ -41,14 +42,13 @@
 </head>
 
 <body>
-  <div id="root">
-    <section id="console-boot" aria-label="Starting the console">
-      <strong>Alpha Engine</strong>
-      <p role="status">Loading the research console…</p>
-      <button type="button" onclick="location.reload()">Reload console</button>
-      <noscript>Enable JavaScript to review the evidence.</noscript>
-    </section>
-  </div>
+  <div id="root"></div>
+  <section id="console-boot" aria-label="Starting the console">
+    <strong>Alpha Engine</strong>
+    <p role="status">Loading the research console…</p>
+    <button type="button" onclick="location.reload()">Reload console</button>
+    <noscript>Enable JavaScript to review the evidence.</noscript>
+  </section>
   <script src="./membership-config.js"></script>
   <script async src="https://liuh886.github.io/admin/shared/account-shell.js?v=7"></script>
   <script type="module" src="/src/main.tsx"></script>
