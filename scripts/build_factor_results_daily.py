@@ -4,9 +4,8 @@ Designed to run after the existing selected-pool data refresh succeeds (or
 manually for a bounded backfill via ``--as-of``).  It never trains models,
 searches factors or runs backtests.  Each allowlisted factor/version/pool is
 independent: one failure records a failure receipt and leaves its previous
-pointer untouched while other factors continue.  The workflow integration
-template is in deploy/factor_api/README.md; no new workflow file is added
-because the repository workflow budget is 25/25.
+pointer untouched while other factors continue.  The formal refresh workflow
+passes a fresh local store to the scoped publisher after the build.
 """
 
 from __future__ import annotations

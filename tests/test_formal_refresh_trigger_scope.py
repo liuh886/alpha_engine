@@ -259,3 +259,25 @@ def test_heavy_formal_refresh_has_no_retired_us_x1_2_live_contract() -> None:
     assert "test_us_x1_2_current_target.py" not in text
     assert "run_us_x1_2_current_target.py" not in text
     assert "us_x1_2_current_target.py" not in text
+
+
+def test_private_factor_publication_is_bound_to_main_and_one_scoped_step() -> None:
+    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps = doc["jobs"]["publish"]["steps"]
+    by_id = {step.get("id"): step for step in steps}
+    build, writer = by_id["factor_api_build"], by_id["factor_api_publish"]
+    for step in (build, writer):
+        assert "github.ref == 'refs/heads/main'" in step["if"]
+        assert step["env"]["GH_TOKEN"] == ""
+    assert steps.index(build) < steps.index(writer)
+    assert "mktemp -d" in build["run"]
+    assert '--as-of "$US_CUTOFF"' in build["run"]
+    assert '--now "$GENERATED_AT"' in build["run"]
+    assert "steps.factor_api_build.outputs.store_root" in writer["env"]["STORE_ROOT"]
+    assert "--scoped-r2 --require-all --summary-only" in writer["run"]
+    assert "--wrangler-login" not in writer["run"]
+    for key in ("FACTOR_R2_ACCOUNT_ID", "FACTOR_R2_ACCESS_KEY_ID", "FACTOR_R2_SECRET_ACCESS_KEY"):
+        assert writer["env"][key] == "${{ secrets." + key + " }}"
+        assert WORKFLOW.read_text(encoding="utf-8").count("secrets." + key) == 1
+    assert "CLOUDFLARE_API_TOKEN" not in str((build, writer))
+    assert "FACTOR_API_TOKEN" not in str((build, writer))

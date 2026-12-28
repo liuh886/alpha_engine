@@ -2,7 +2,7 @@
 /**
  * Atomic, idempotent R2 uploader for validated Factor API v1 snapshots.
  *
- * - Pure Node.js stdlib (zero npm dependencies, zero hardcoded secrets/tokens).
+ * - Node stdlib with a scoped curl/SigV4 transport or interactive Wrangler.
  * - Reuses validateAndBuildUploadPlan() from ./validate-and-pack-snapshot.mjs
  *   (raw-byte SHA-256, strict finite JSON, allowlist identity, coverage gate).
  * - Uploads strictly in atomic order:
@@ -10,7 +10,7 @@
  * - Idempotent across fresh CI runners: skips already-uploaded immutable
  *   objects/manifests/receipts/snapshot_index when bytes match, fails closed on
  *   any immutable byte mismatch, and never downgrades latest_pointer.
- * - Gracefully skips (exit 0) when --skip-if-missing-secrets is set and
+ * - Legacy Wrangler mode skips (exit 0) when --skip-if-missing-secrets is set and
  *   CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is absent.
  * - Never prints secret values and only uploads allowlisted factor keys under
  *   <prefix>/{objects/sha256,manifests/sha256,snapshots,snapshot_index,latest}/.
@@ -64,7 +64,7 @@ export function classifyR2Failure(operation, err) {
 }
 
 function publicFailureCode(message) {
-  if (/^r2_(read|write)_(auth|denied|bucket|rate|tool|transport|failed)$/.test(message)) return message;
+  if (/^r2_(read|write)_(auth|denied|bucket|rate|tool|transport|precondition|failed)$/.test(message)) return message;
   if (/^Pointer conflict/.test(message)) return "pointer_conflict";
   if (/^(Immutable object|Receipt) conflict/.test(message)) return "immutable_conflict";
   if (/^Missing or corrupt R2 object/.test(message)) return "readback_failed";
@@ -264,6 +264,86 @@ export function createWranglerR2Client({ env = process.env, cwd = process.cwd() 
   };
 }
 
+/**
+ * The bucket-only token works on the S3 endpoint. Use curl's built-in SigV4
+ * with credentials on stdin. Do not hand secrets to npm, argv or log output.
+ * Every put is conditional on the exact preceding read.
+ */
+export function createScopedR2Client({ env = process.env, invoke = execFileSync } = {}) {
+  const { FACTOR_R2_ACCOUNT_ID: account, FACTOR_R2_ACCESS_KEY_ID: id,
+    FACTOR_R2_SECRET_ACCESS_KEY: secret } = env;
+  if (!/^[a-f0-9]{32}$/.test(account) || !/^[a-f0-9]{32}$/.test(id)
+      || !/^[a-f0-9]{64}$/.test(secret)) throw new Error("Invalid scoped R2 configuration");
+  const endpoint = `https://${account}.r2.cloudflarestorage.com/${DEFAULT_BUCKET}/`;
+  const tags = new Map();
+  function request(bucket, key, file) {
+    if (bucket !== DEFAULT_BUCKET || !/^[a-zA-Z0-9._/-]+$/.test(key)
+        || key.split("/").some((part) => !part || part === ".")) {
+      throw new Error("Scoped writer requires the canonical bucket and key");
+    }
+    assertAllowedObjectKey(key, DEFAULT_PREFIX);
+    const writing = file !== undefined;
+    const op = writing ? "write" : "read";
+    if (writing && !tags.has(key)) throw new Error("r2_write_precondition");
+    const prior = tags.get(key);
+    tags.delete(key);
+    const dir = mkdtempSync(join(tmpdir(), "factor-scoped-"));
+    try {
+      const out = join(dir, "body");
+      const args = [
+        "-q", "--silent", "--proto", "=https", "--connect-timeout", "12", "--max-time", "60",
+        "--aws-sigv4", "aws:amz:auto:s3", "--config", "-", "--output", out,
+        "--write-out", "%{response_code}\\n%header{etag}",
+        "--header", "x-amz-content-sha256: " + sha256Hex(writing ? readFileSync(file) : Buffer.alloc(0)),
+      ];
+      if (writing) {
+        const mutable = key.startsWith(DEFAULT_PREFIX + "/latest/");
+        if (!mutable && prior !== null) throw new Error("r2_write_precondition");
+        args.push("--upload-file", file, "--header", "Content-Type: " + JSON_CONTENT_TYPE,
+          "--header", prior === null ? "If-None-Match: *" : "If-Match: " + prior);
+      } else {
+        args.push("--retry", "2");
+      }
+      let response;
+      try {
+        response = invoke(process.platform === "win32" ? "curl.exe" : "curl", [...args, endpoint + key], {
+          encoding: "utf8", timeout: 200000, windowsHide: true,
+          input: 'user = "' + id + ':' + secret + '"\n',
+          env: { PATH: process.env.PATH, ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}) },
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+      } catch (err) {
+        throw new Error("r2_" + op + (err?.code === "ENOENT" ? "_tool" : "_transport"));
+      }
+      const [status, tag] = response.trim().split(/\r?\n/);
+      if (status === "200") {
+        if (writing) return;
+        if (!/^"[a-fA-F0-9-]+"$/.test(tag)) throw new Error("r2_read_failed");
+        const bytes = readFileSync(out);
+        tags.set(key, tag);
+        return bytes;
+      }
+      // Generic HTTP 404, NoSuchBucket and denied access never authorize creation.
+      const code = /<Code>([A-Za-z0-9]+)<\/Code>/.exec(existsSync(out) ? readFileSync(out, "utf8") : "")?.[1];
+      if (!writing && status === "404" && code === "NoSuchKey") {
+        tags.set(key, null);
+        return null;
+      }
+      const kind = code === "NoSuchBucket" ? "bucket"
+        : ["InvalidAccessKeyId", "SignatureDoesNotMatch"].includes(code) || status === "401" ? "auth"
+        : status === "403" ? "denied" : status === "412" ? "precondition"
+        : status === "429" ? "rate" : status.startsWith("5") ? "transport" : "failed";
+      throw new Error("r2_" + op + "_" + kind);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  return {
+    getObject: (bucket, key) => request(bucket, key),
+    putObject: (bucket, key, file) => request(bucket, key, file),
+  };
+}
+
 function loadAllowlistEntries(allowlistPath, factorIds) {
   const raw = readFileSync(resolve(allowlistPath));
   const allowlist = validateAllowlist(parseStrictJsonBytes(raw));
@@ -387,7 +467,8 @@ export function publishSnapshotsToR2(opts) {
 
   const allowlistPath = resolve(opts.allowlistPath ?? DEFAULT_ALLOWLIST_PATH);
 
-  if (!dryRun && !opts.wranglerLogin && (!String(env.CLOUDFLARE_API_TOKEN ?? "").trim() || !String(env.CLOUDFLARE_ACCOUNT_ID ?? "").trim())) {
+  if (opts.scopedR2 && opts.wranglerLogin) throw new Error("Choose a single R2 transport");
+  if (!dryRun && !opts.scopedR2 && !opts.wranglerLogin && (!String(env.CLOUDFLARE_API_TOKEN ?? "").trim() || !String(env.CLOUDFLARE_ACCOUNT_ID ?? "").trim())) {
     if (skipIfMissingSecrets) {
       return {
         status: "skipped_missing_secrets",
@@ -402,7 +483,8 @@ export function publishSnapshotsToR2(opts) {
   }
 
   const entries = loadAllowlistEntries(allowlistPath, opts.factorIds);
-  const r2Client = dryRun ? null : (opts.r2Client ?? createWranglerR2Client({ env, cwd: opts.cwd }));
+  const r2Client = dryRun ? null : (opts.r2Client ?? (opts.scopedR2
+    ? createScopedR2Client({ env }) : createWranglerR2Client({ env, cwd: opts.cwd })));
   const results = [];
   let hasError = false;
 
@@ -595,6 +677,10 @@ function parseCliArgs(argv) {
   const args = { factorIds: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
+    if (flag === "--scoped-r2") {
+      args.scopedR2 = true;
+      continue;
+    }
     if (flag === "--wrangler-login") {
       args.wranglerLogin = true;
       continue;

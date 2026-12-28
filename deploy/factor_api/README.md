@@ -1,8 +1,6 @@
-# Private Factor Results API v1 — deployment template (not executed remotely)
+# Private Factor Results API v1 — local reference deployment
 
-Status: **local/reference configuration only**. No remote host, secret, cloud
-resource or workflow was created or changed in this slice. Remote steps below
-remain unverified until separately authorized and exercised.
+The active private deployment uses the [read-only Worker and R2](../../services/factor-api-worker/README.md#operations). This document covers the optional local reference server.
 
 ## Boundary
 
@@ -104,38 +102,9 @@ OpenAPI contract: `docs/api/factor_results_api_v1.openapi.json` (also served at
 factor freshness; stale factors return `503 stale` without values unless the
 caller explicitly passes `allow_stale=true`.
 
-## Daily update integration (template only — do not add a workflow)
+## Daily update integration
 
-The repository workflow budget is **16/16** after workflow convergence
-(`.github/ci-policy.json`); this slice adds no workflow. After an authorized
-deployment review, attach a bounded step to the **existing** workflow that
-already refreshes the selected-pool US87 data (do not reuse the formal
-four-strategy data path as a substitute unless it genuinely produces the US87
-governed slice):
-
-```yaml
-# TEMPLATE ONLY — requires Owner authorization, workflow review and private
-# store/credential provisioning; not applied by this branch.
-- name: Publish private factor results (bounded batch)
-  env:
-    FACTOR_API_S3_BUCKET: ${{ secrets.FACTOR_API_S3_BUCKET }}
-    FACTOR_API_S3_PREFIX: factor_results/v1
-    # AWS credentials/role configured outside the repository with write scope only to the private prefix
-  run: >-
-    uv run --frozen python -m scripts.build_factor_results_daily
-    --storage s3-env
-    --allowlist configs/factor_api/publication_allowlist.json
-    --schedule configs/factor_api/market_schedule.json
-```
-
-The daily entry validates the governed slice/profile/readiness and coverage,
-records failure receipts without moving pointers, only publishes descriptive
-factors (no training/search/backtest), is idempotent for unchanged inputs, and
-uses one independent pointer per factor/version/pool. A failure for one factor
-does not block another. Remote unattended update requires: private bucket or
-private runner filesystem, write-only batch identity, read-only API identity,
-workflow authorization, and two real update days while the developer machine is
-off (see `docs/operations/factor_api_runbook.md`).
+The [existing formal refresh](../../.github/workflows/formal-backtest-refresh.yml) builds each allowlisted formula at the governed US cutoff, then validates and publishes it to private R2 using a separate bucket-scoped identity. Follow the [operating procedure](../../services/factor-api-worker/README.md#operations) for recovery. Unattended acceptance still requires two actual update days with the operator's machine off. Each valid factor can advance independently. The batch never fits models or runs backtests.
 
 ## Systemd / reverse proxy sketch
 
