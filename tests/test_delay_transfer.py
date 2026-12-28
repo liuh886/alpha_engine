@@ -129,3 +129,40 @@ def test_signal_clock_and_both_stress_fits(monkeypatch):
             assert np.isfinite(frames[0]).all().all()
             np.testing.assert_allclose(frames[0].groupby(sectors).mean(), 0, atol=1e-8)
     assert frames is not None
+
+
+def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
+    from zipfile import ZipFile
+
+    from scripts.prepare_residual_study import RISK_PIN, pack_runtime, runtime_modules
+
+    target = pack_runtime(tmp_path)
+    files = {module.as_posix() for module in runtime_modules()}
+    packages = {
+        name + "/__init__.py" for name in ("scripts", "src", "src/research", "src/factor_api")
+    }
+    with ZipFile(target) as archive:
+        assert archive.testzip() is None
+        assert set(archive.namelist()) == files | packages | {
+            "risk_protocol.json",
+            "delay_protocol.json",
+        }
+        assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
+        assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
+        for name in files:
+            assert archive.read(name) == Path(name).read_bytes()
+    original = target.read_bytes()
+    with pytest.raises(FileExistsError):
+        pack_runtime(tmp_path)
+    assert target.read_bytes() == original
+
+
+def test_paired_exchange_refuses_checkout_and_drift(tmp_path, monkeypatch):
+    from scripts import prepare_residual_study as prep
+
+    with pytest.raises(ValueError, match="outside the checkout"):
+        prep.prepare(Path.cwd() / "study", "paired_runtime")
+    monkeypatch.setattr(prep, "DELAY_PIN", "9" * 64)
+    with pytest.raises(ValueError, match="Delay protocol"):
+        prep.pack_runtime(tmp_path)
+    assert not (tmp_path / "runtime.zip").exists()

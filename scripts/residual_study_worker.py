@@ -524,16 +524,24 @@ def run():
     sys.path.insert(0, str(runtime))
     from src.research.cloud_exchange import verify
 
-    if os.environ.get("AE_STUDY") == "volatility_transfer":
-        from scripts.volatility_transfer import run as transfer
+    paired = os.environ.get("AE_STUDY")
+    if paired in {"volatility_transfer", "delay_transfer"}:
+        if paired == "delay_transfer":
+            from scripts.delay_transfer import run as transfer
+
+            filename, result = "delay_protocol.json", "delay-results.json"
+        else:
+            from scripts.volatility_transfer import run as transfer
+
+            filename, result = "risk_protocol.json", "volatility.json"
 
         archives = {market: CONTENT / (market + ".zip") for market in ("us", "cn")}
         for market, path in archives.items():
             verify_archive(path, f"AE_{market.upper()}_SHA256")
-        target = CONTENT / "volatility.json"
+        target = CONTENT / result
         with ZipFile(runtime) as z:
-            transfer(json.loads(z.read("risk_protocol.json")), archives, target)
-        print("Historical risk screen", sha256(target.read_bytes()).hexdigest())
+            transfer(json.loads(z.read(filename)), archives, target)
+        print(paired, sha256(target.read_bytes()).hexdigest())
         return
 
     checked(os.environ.get("AE_STUDY", "residual") == "residual", "Unknown study")

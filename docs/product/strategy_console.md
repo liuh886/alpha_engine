@@ -65,11 +65,23 @@ Pass the locally recorded digests to the worker.
 colab exec -s "$SESSION" -f scripts/residual_study_worker.py --env AE_INPUT_SHA256="$INPUT_HASH" --env AE_RUNTIME_SHA256="$RUNTIME_HASH"
 ```
 
-For the separate volatility replication, use verified per-market inputs
-as `us.zip` and `cn.zip` with the current pinned runtime. Set
-`AE_STUDY=volatility_transfer`, `AE_US_SHA256` and `AE_CN_SHA256` in place
-of `AE_INPUT_SHA256`. The worker writes `result.json` or `volatility.json`
-exclusively. On a connection loss check for the result before retrying.
+The cross-sectional delay study tests lagged market, sector and own
+returns on the same previously observed history. Its two markets are
+separate replication checks. The pre-registered exchange hashes are fixed.
+Keep the original verified archives as `us.zip` and `cn.zip`. To package
+only the reviewable code and pinned protocols for a missing paired run,
+choose a new directory outside the checkout and use
+
+```sh
+uv run python -m scripts.prepare_residual_study "$EXCHANGE" --approved-private-copy --study paired_runtime
+```
+
+Upload `runtime.zip` and the two sealed archives. Set `AE_RUNTIME_SHA256`
+from this packaging run. Pass the original `AE_US_SHA256`, `AE_CN_SHA256`
+and the chosen `AE_STUDY` in place of `AE_INPUT_SHA256`.
+`volatility_transfer` writes `volatility.json` and `delay_transfer` writes
+`delay-results.json`. Single-market runs write `result.json`.
+On a connection loss check for the result before retrying.
 Compare remote and local digests, verify the protocol, cutoffs, complete
 variant set and flags, then record each outcome with
 `src.research.trial_registry.record_trial_attempt`. Keep inputs, ledgers,
