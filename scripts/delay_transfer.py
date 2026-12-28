@@ -464,9 +464,12 @@ def study(path, sample, protocol):
     checked(min(labels) >= TEST_START, "In-sample leakage")
     scheduled = sum(d >= TEST_START for d in ledger)
     coverage = len(labels) / scheduled
-    reports, family = evaluate(spec, panels, labels, mom, bench, diagnostics)
+    is_state = protocol_sha256(protocol) == STATE_PIN
+    reports, family = evaluate(
+        spec, panels, labels, mom, bench, diagnostics, reserved=1 if is_state else 0
+    )
     for key, result in reports.items():
-        if protocol_sha256(protocol) == STATE_PIN:
+        if is_state:
             result["states"], result["checks"]["state_consistency"] = state_summary(
                 ledger, diagnostics[key]
             )

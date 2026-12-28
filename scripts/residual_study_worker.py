@@ -427,7 +427,14 @@ def screen(spec, price, ref, events, tech, *, forecaster=None):
     return panels, labels, momentum, bench, ledger, diagnostics
 
 
-def evaluate(spec, panels, labels, momentum, bench, diagnostics):
+def padded_family(observed, cfg, *, reserved=0):
+    # Other markets are neither pooled nor credited with small p-values.
+    values = list(observed) + [1.0] * (cfg["prior_trial_count"] + reserved)
+    checked(len(values) == cfg["maximum_trials"], "Trial count mismatch")
+    return values
+
+
+def evaluate(spec, panels, labels, momentum, bench, diagnostics, *, reserved=0):
     from src.research.factor_validation import (
         evaluate_factor_validation,
         deflated_sharpe_ratio,
@@ -438,8 +445,7 @@ def evaluate(spec, panels, labels, momentum, bench, diagnostics):
     stats = cfg["statistics"]
     trials = cfg["maximum_trials"]
     family = [rank_pvalue([r["ic"] for r in data.values()], stats) for data in diagnostics.values()]
-    family.extend([1.0] * cfg["prior_trial_count"])
-    checked(len(family) == trials, "Trial count mismatch")
+    family = padded_family(family, cfg, reserved=reserved)
     adjusted = benjamini_hochberg(family)
     reports = {}
     for n, (key, panel) in enumerate(panels.items()):

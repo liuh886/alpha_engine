@@ -362,3 +362,15 @@ def test_both_states_must_pass_and_no_substitution(tmp_path):
     assert not dt.state_summary(ledger, diag)[1]
     del diag[39]
     assert not dt.state_summary(ledger, diag)[1]
+
+
+def test_state_reserves_other_market_without_using_its_result():
+    from scripts.prepare_residual_study import STATE_PROTOCOL
+    from scripts.residual_study_worker import padded_family
+
+    cfg = validate_research_protocol(json.loads(STATE_PROTOCOL.read_bytes()))
+    with pytest.raises(ValueError, match="Trial count mismatch"):
+        padded_family([0.02], cfg)
+    assert padded_family([0.02], cfg, reserved=1) == [0.02] + [1.0] * 119
+    with pytest.raises(ValueError, match="Trial count mismatch"):
+        padded_family([0.02, 0.01], cfg, reserved=1)
