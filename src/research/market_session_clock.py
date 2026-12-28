@@ -1,19 +1,73 @@
-"""Resolve the latest calendar date that can contain a completed regular session."""
+"""Use one exchange clock for completed bars, signal windows and static API schedules."""
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timezone
+from functools import lru_cache
+from typing import Any
 
-MARKET_CLOCKS = {
-    "us": (ZoneInfo("America/New_York"), time(16, 0)),
-    "cn": (ZoneInfo("Asia/Shanghai"), time(15, 0)),
-}
 EXCHANGE_CALENDAR_IDS = {"us": "XNYS", "cn": "XSHG"}
+
+# SSE notice 4229 (2026-12-23), 2027 weekday closures only. Weekend
+# government working days remain closed. Remove this supplement once the
+# locked dependency carries the same sessions.
+# https://www.sse.com.cn/disclosure/announcement/general/c/c_20261223_10841920.shtml
+_XSHG_CLOSED_2027 = (
+    "2027-01-01",
+    "2027-02-05",
+    "2027-02-08",
+    "2027-02-09",
+    "2027-02-10",
+    "2027-02-11",
+    "2027-02-12",
+    "2027-04-05",
+    "2027-05-03",
+    "2027-05-04",
+    "2027-05-05",
+    "2027-06-09",
+    "2027-09-15",
+    "2027-10-01",
+    "2027-10-04",
+    "2027-10-05",
+    "2027-10-06",
+    "2027-10-07",
+)
 
 
 class MarketSessionClockError(ValueError):
     """Raised when a market/session cutoff cannot be resolved."""
+
+
+@lru_cache(maxsize=16)
+def exchange_calendar(calendar_id: str, *, start: str | None = None, end: str | None = None) -> Any:
+    """Return the project calendar without mutating the package's global registry."""
+    import exchange_calendars as xcals
+
+    if calendar_id == "XNYS" and end is None:
+        # Cover the whole coming year, including the tail of the published API schedule.
+        end = f"{max(2027, date.today().year + 1)}-12-31"
+    if calendar_id != "XSHG":
+        return xcals.get_calendar(calendar_id, start=start, end=end)
+
+    import pandas as pd
+    from exchange_calendars.exchange_calendar_xshg import XSHGExchangeCalendar
+
+    upstream = pd.DatetimeIndex(XSHGExchangeCalendar.precomputed_holidays())
+    closures = pd.DatetimeIndex(_XSHG_CLOSED_2027)
+    if XSHGExchangeCalendar.bound_max().year >= 2027:
+        weekday = upstream[(upstream.year == 2027) & (upstream.dayofweek < 5)]
+        if list(weekday.sort_values().date) != list(closures.date):
+            raise MarketSessionClockError("XSHG 2027 holidays changed; review the SSE notice")
+        return xcals.get_calendar(calendar_id, start=start, end=end)
+    if XSHGExchangeCalendar.bound_max().year != 2026:
+        raise MarketSessionClockError("Unexpected XSHG calendar boundary")
+
+    class Shanghai2027(XSHGExchangeCalendar):
+        @classmethod
+        def precomputed_holidays(cls) -> Any:
+            return upstream.union(closures)
+
+    return Shanghai2027(start=start, end=end or "2027-12-31")
 
 
 def exchange_sessions(market: str, start: str, end: str) -> list[str]:
@@ -23,13 +77,12 @@ def exchange_sessions(market: str, start: str, end: str) -> list[str]:
     and completed-session guards must still pass before data can be admitted.
     Unsupported calendar ranges fail closed rather than inventing weekdays.
     """
-    import exchange_calendars as xcals
 
     calendar_id = EXCHANGE_CALENDAR_IDS.get(market)
     if calendar_id is None:
         raise MarketSessionClockError(f"unsupported market clock: {market}")
     try:
-        sessions = xcals.get_calendar(calendar_id).sessions_in_range(start, end)
+        sessions = exchange_calendar(calendar_id).sessions_in_range(start, end)
     except Exception as exc:
         raise MarketSessionClockError(
             f"cannot resolve {calendar_id} sessions from {start} through {end}: {exc}"
@@ -39,10 +92,9 @@ def exchange_sessions(market: str, start: str, end: str) -> list[str]:
 
 def signal_record_window(market: str, session: str) -> tuple[datetime, datetime]:
     """Return [market close, following exchange open) as UTC instants."""
-    import exchange_calendars as xcals
 
     try:
-        exchange = xcals.get_calendar(EXCHANGE_CALENDAR_IDS[market])
+        exchange = exchange_calendar(EXCHANGE_CALENDAR_IDS[market])
         close = exchange.session_close(session)
         following = exchange.session_open(exchange.next_session(session))
     except (KeyError, TypeError, ValueError, IndexError) as exc:
@@ -56,37 +108,29 @@ def completed_market_date(
     *,
     now_utc: datetime | None = None,
 ) -> str:
-    """Cap an as-of date so an in-progress regular session is never admitted.
+    """Return the latest closed session on or before the requested local date.
 
-    Weekends are excluded here because provider promotion requires every active
-    symbol to reach the requested cutoff. Provider sessions remain the
-    authority for exchange-specific holidays.
+    A calendar cutoff only schedules a provider check. It cannot certify
+    market data or substitute for a verified provider watermark.
     """
-
-    market_key = str(market).strip().lower()
-    if market_key not in MARKET_CLOCKS:
+    key = str(market).strip().lower()
+    if key not in EXCHANGE_CALENDAR_IDS:
         raise MarketSessionClockError(f"unsupported market clock: {market}")
     try:
         requested = date.fromisoformat(requested_as_of)
-    except ValueError as exc:
-        raise MarketSessionClockError(
-            f"invalid requested_as_of date: {requested_as_of}"
-        ) from exc
-
+    except (TypeError, ValueError) as exc:
+        raise MarketSessionClockError(f"invalid requested_as_of date: {requested_as_of}") from exc
     current = now_utc or datetime.now(timezone.utc)
     if current.tzinfo is None:
         current = current.replace(tzinfo=timezone.utc)
-    else:
-        current = current.astimezone(timezone.utc)
-
-    zone, regular_close = MARKET_CLOCKS[market_key]
-    local_now = current.astimezone(zone)
-    local_today = local_now.date()
-    latest_calendar_date = local_today
-    if local_now.time().replace(tzinfo=None) < regular_close:
-        latest_calendar_date -= timedelta(days=1)
-
-    completed = min(requested, latest_calendar_date)
-    while completed.weekday() >= 5:
-        completed -= timedelta(days=1)
-    return completed.isoformat()
+    try:
+        exchange = exchange_calendar(EXCHANGE_CALENDAR_IDS[key])
+        cap = min(requested, current.astimezone(exchange.tz).date())
+        session = exchange.date_to_session(cap.isoformat(), direction="previous")
+        if exchange.session_close(session).to_pydatetime() > current:
+            session = exchange.previous_session(session)
+        return str(session.date().isoformat())
+    except (ValueError, TypeError, IndexError, KeyError) as exc:
+        raise MarketSessionClockError(
+            f"cannot resolve completed {key} session for {requested_as_of}"
+        ) from exc

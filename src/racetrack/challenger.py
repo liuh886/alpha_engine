@@ -103,9 +103,9 @@ def generate_low_vol_events(
     if not candidates:
         raise ValueError(f"Matrix contains zero candidate symbols for pool '{pool_id}'")
 
-    import exchange_calendars as xcals
+    from src.research.market_session_clock import exchange_calendar
 
-    calendar = xcals.get_calendar(matrix.calendar)
+    calendar = exchange_calendar(matrix.calendar)
     events: list[RebalanceEvent] = []
     prev_hash = "0" * 64
     target_slot_weight = 1.0 / float(top_k)

@@ -9,11 +9,11 @@ import subprocess
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-import exchange_calendars as xc
 import yaml
 
 from src.data.research_slice import DataSliceRequest, get_research_data_slice
 from src.research import cloud_exchange
+from src.research.market_session_clock import exchange_calendar
 from src.research.research_protocol import protocol_sha256, validate_research_protocol
 from src.research.trial_registry import list_trial_attempts
 
@@ -132,7 +132,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
         raise ValueError("Selected pool identity mismatch")
     end = sample["as_of_cutoff"]
     days = (
-        xc.get_calendar(calendar)
+        exchange_calendar(calendar)
         .sessions_in_range(sample["start"], end)
         .strftime("%Y-%m-%d")
         .tolist()

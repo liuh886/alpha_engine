@@ -14,7 +14,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import exchange_calendars as xcals
 import numpy as np
 import pandas as pd
 import pyarrow as pa
@@ -27,6 +26,7 @@ from src.racetrack.contracts import (
     PITViolationError,
     PriceMatrix,
 )
+from src.research.market_session_clock import exchange_calendar
 
 MARKET_CALENDAR_MAP: dict[str, str] = {
     "us": "XNYS",
@@ -133,7 +133,7 @@ def load_price_matrix(
         )
 
     calendar_name = MARKET_CALENDAR_MAP[market_lower]
-    cal = xcals.get_calendar(calendar_name)
+    cal = exchange_calendar(calendar_name)
 
     # 1. Resolve trading calendar sessions & PIT cutoff validation
     if end_date > as_of_cutoff:

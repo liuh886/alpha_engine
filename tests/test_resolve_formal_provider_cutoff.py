@@ -1,10 +1,19 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
+import scripts.data.resolve_formal_provider_cutoff as module
 from scripts.data.resolve_formal_provider_cutoff import resolve_formal_provider_cutoff
 from src.data.adapters.base import FetchResult
 from src.data.router import RouterAttempt, RouterResponse
+
+
+@pytest.fixture(autouse=True)
+def _no_network_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep retry counts and paths intact but never sleep on fake providers."""
+    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(module, "PROBE_RETRY_DELAY_SECONDS", 0.0)
 
 
 class FakeRouter:
@@ -71,10 +80,7 @@ def _frame(*dates: str) -> pd.DataFrame:
     return pd.DataFrame({"date": list(dates)})
 
 
-def test_published_cutoff_short_circuits_without_any_network(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_published_cutoff_short_circuits_without_any_network() -> None:
     router = FakeRouter(None)  # every network fetch would fail
     payload = resolve_formal_provider_cutoff(
         market="us",
@@ -92,10 +98,7 @@ def test_published_cutoff_short_circuits_without_any_network(monkeypatch) -> Non
     assert router.requests == []
 
 
-def test_published_cutoff_ahead_of_request_reuses_without_network(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_published_cutoff_ahead_of_request_reuses_without_network() -> None:
     router = FakeRouter(None)
     payload = resolve_formal_provider_cutoff(
         market="us",
@@ -111,12 +114,7 @@ def test_published_cutoff_ahead_of_request_reuses_without_network(monkeypatch) -
     assert router.requests == []
 
 
-def test_transient_probe_failure_is_retried(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
-    monkeypatch.setattr(module, "PROBE_RETRY_DELAY_SECONDS", 0.0)
-
+def test_transient_probe_failure_is_retried() -> None:
     class FlakyOnceRouter(FakeRouter):
         def __init__(self) -> None:
             super().__init__(_frame("2026-08-27", "2026-08-28"))
@@ -151,10 +149,7 @@ def test_transient_probe_failure_is_retried(monkeypatch) -> None:
     assert router.calls > 1
 
 
-def test_resolver_marks_complete_requested_cutoff_current(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_resolver_marks_complete_requested_cutoff_current() -> None:
     payload = resolve_formal_provider_cutoff(
         market="us",
         requested_cutoff="2026-08-28",
@@ -169,10 +164,7 @@ def test_resolver_marks_complete_requested_cutoff_current(monkeypatch) -> None:
     assert payload["blocker"] is None
 
 
-def test_resolver_marks_provider_wide_one_session_lag_delayed(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_resolver_marks_provider_wide_one_session_lag_delayed() -> None:
     payload = resolve_formal_provider_cutoff(
         market="us",
         requested_cutoff="2026-08-28",
@@ -186,12 +178,7 @@ def test_resolver_marks_provider_wide_one_session_lag_delayed(monkeypatch) -> No
     assert payload["effective_seed_cutoff"] == "2026-08-26"
 
 
-def test_cn_resolver_uses_benchmark_watermark_before_admitting_cutoff(
-    monkeypatch,
-) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_cn_resolver_uses_benchmark_watermark_before_admitting_cutoff() -> None:
     router = FakeRouter(_frame("2026-08-31"))
     payload = resolve_formal_provider_cutoff(
         market="cn",
@@ -242,12 +229,11 @@ def test_resolver_blocks_regression_behind_governed_seed() -> None:
     )
 
 
-def test_future_rows_cannot_advance_a_provider_cutoff(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_future_rows_cannot_advance_a_provider_cutoff() -> None:
     payload = resolve_formal_provider_cutoff(
-        market="cn", requested_cutoff="2026-10-21", seed_cutoff="2026-10-20",
+        market="cn",
+        requested_cutoff="2026-10-21",
+        seed_cutoff="2026-10-20",
         router=FakeRouter(_frame("2026-10-20", "2026-10-22")),  # type: ignore[arg-type]
     )
     assert payload["observed_cutoff"] == payload["effective_cutoff"] == "2026-10-20"
@@ -255,14 +241,14 @@ def test_future_rows_cannot_advance_a_provider_cutoff(monkeypatch) -> None:
     assert set(payload["member_watermarks"].values()) == {"2026-10-20"}
 
 
-def test_holiday_probe_starts_at_last_sealed_session(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_holiday_probe_starts_at_last_sealed_session() -> None:
     router = FakeRouter(_frame("2026-09-30"))
     payload = resolve_formal_provider_cutoff(
-        market="cn", requested_cutoff="2026-10-02", seed_cutoff="2026-10-01",
-        published_cutoff="2026-09-24", router=router,  # type: ignore[arg-type]
+        market="cn",
+        requested_cutoff="2026-10-02",
+        seed_cutoff="2026-10-01",
+        published_cutoff="2026-09-24",
+        router=router,  # type: ignore[arg-type]
     )
 
     assert payload["status"] == "delayed"
@@ -271,12 +257,11 @@ def test_holiday_probe_starts_at_last_sealed_session(monkeypatch) -> None:
     assert all(row["start"] == "2026-09-24" for row in router.requests)
 
 
-def test_holiday_probe_still_blocks_regression_behind_sealed_session(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_holiday_probe_still_blocks_regression_behind_sealed_session() -> None:
     payload = resolve_formal_provider_cutoff(
-        market="cn", requested_cutoff="2026-10-02", seed_cutoff="2026-10-01",
+        market="cn",
+        requested_cutoff="2026-10-02",
+        seed_cutoff="2026-10-01",
         published_cutoff="2026-09-24",
         router=FakeRouter(_frame("2026-09-23")),  # type: ignore[arg-type]
     )
@@ -285,18 +270,16 @@ def test_holiday_probe_still_blocks_regression_behind_sealed_session(monkeypatch
     assert payload["effective_cutoff"] is None
 
 
-def test_member_regression_blocks_even_when_benchmark_is_current(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
-
+def test_member_regression_blocks_even_when_benchmark_is_current() -> None:
     class RegressedMemberRouter(FakeRouter):
         def fetch_daily_bars(self, *, symbol: str, **kwargs):
             self.frame = _frame("2026-09-23" if symbol == "002156" else "2026-09-30")
             return super().fetch_daily_bars(symbol=symbol, **kwargs)
 
     payload = resolve_formal_provider_cutoff(
-        market="cn", requested_cutoff="2026-10-02", seed_cutoff="2026-10-01",
+        market="cn",
+        requested_cutoff="2026-10-02",
+        seed_cutoff="2026-10-01",
         published_cutoff="2026-09-24",
         router=RegressedMemberRouter(None),  # type: ignore[arg-type]
     )
@@ -317,12 +300,7 @@ class LagRouter(FakeRouter):
         return super().fetch_daily_bars(symbol=symbol, **kwargs)
 
 
-def test_cn_probe_lowers_cutoff_when_strategy_symbol_lags(
-    monkeypatch,
-) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_cn_probe_lowers_cutoff_when_strategy_symbol_lags() -> None:
     router = LagRouter(_frame("2026-08-31"))
     payload = resolve_formal_provider_cutoff(
         market="cn",
@@ -346,13 +324,7 @@ def test_cn_probe_lowers_cutoff_when_strategy_symbol_lags(
     assert payload["blocker"] is None
 
 
-def test_cn_probe_blocks_when_strategy_symbol_unavailable(
-    monkeypatch,
-) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
-
+def test_cn_probe_blocks_when_strategy_symbol_unavailable() -> None:
     class DeadRouter(FakeRouter):
         def fetch_daily_bars(self, *, symbol: str, **kwargs):
             if symbol == "002156":
@@ -382,10 +354,7 @@ def test_cn_probe_blocks_when_strategy_symbol_unavailable(
     assert "002156" in str(payload["blocker"])
 
 
-def test_us_probe_covers_full_selected_universe(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
+def test_us_probe_covers_full_selected_universe() -> None:
     router = FakeRouter(_frame("2026-08-27", "2026-08-28"))
     payload = resolve_formal_provider_cutoff(
         market="us",
@@ -413,11 +382,7 @@ def test_us_probe_covers_full_selected_universe(monkeypatch) -> None:
     assert payload["strategy_cutoffs"]["us_x1_3"]["effective_cutoff"] == "2026-08-28"
 
 
-def test_terminal_symbols_never_block_the_probe(monkeypatch) -> None:
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
-
+def test_terminal_symbols_never_block_the_probe() -> None:
     class DeadEaRouter(FakeRouter):
         def fetch_daily_bars(self, *, symbol: str, **kwargs):
             if symbol == "EA":
@@ -447,12 +412,8 @@ def test_terminal_symbols_never_block_the_probe(monkeypatch) -> None:
     assert payload["blocker"] is None
 
 
-def test_us_resolver_names_the_lagging_selected_member(monkeypatch) -> None:
+def test_us_resolver_names_the_lagging_selected_member() -> None:
     """One lagging selected name must be visible, not only lower the cutoff."""
-
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
 
     class SndkLagRouter(FakeRouter):
         def fetch_daily_bars(self, *, symbol: str, **kwargs):
@@ -477,14 +438,8 @@ def test_us_resolver_names_the_lagging_selected_member(monkeypatch) -> None:
     assert payload["blocker"] is None
 
 
-def test_us_single_lagging_equity_keeps_qqq_rotation_ready_and_blocks_us_x1_3(
-    monkeypatch,
-) -> None:
+def test_us_single_lagging_equity_keeps_qqq_rotation_ready_and_blocks_us_x1_3() -> None:
     """One lagging US87 equity (AXON) must NOT drag down qqq_rotation, while us_x1_3 fails closed."""
-
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
 
     class AxonLagRouter(FakeRouter):
         def fetch_daily_bars(self, *, symbol: str, **kwargs):
@@ -517,13 +472,8 @@ def test_us_single_lagging_equity_keeps_qqq_rotation_ready_and_blocks_us_x1_3(
     assert "EA" in us_scope["terminal_excluded_symbols"]
 
 
-def test_us_single_unavailable_equity_keeps_qqq_rotation_ready(monkeypatch) -> None:
+def test_us_single_unavailable_equity_keeps_qqq_rotation_ready() -> None:
     """When one US87 equity (AAOI) fails outright, qqq_rotation still reports ready."""
-
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
-    monkeypatch.setattr(module, "PROBE_RETRY_DELAY_SECONDS", 0.0)
 
     class DeadAaoiRouter(FakeRouter):
         def fetch_daily_bars(self, *, symbol: str, **kwargs):
@@ -563,17 +513,13 @@ def test_us_single_unavailable_equity_keeps_qqq_rotation_ready(monkeypatch) -> N
     assert us_scope["failed_symbols"] == ["AAOI"]
 
 
-def test_us_probe_recovers_via_stooq_fallback_when_yfinance_fails(monkeypatch) -> None:
+def test_us_probe_recovers_via_stooq_fallback_when_yfinance_fails() -> None:
     """Bounded US fallback adapter recovers a single-symbol Yahoo empty response during probing."""
 
-    import scripts.data.resolve_formal_provider_cutoff as module
     from src.data.adapters.base import DataFetchError
     from src.data.adapters.stooq_adapter import StooqAdapter
     from src.data.provider_retry import RetryPolicy
     from src.data.router import MarketDataRouter
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
-    monkeypatch.setattr(module, "PROBE_RETRY_DELAY_SECONDS", 0.0)
 
     def _valid_bars(dates: tuple[str, ...]) -> pd.DataFrame:
         return pd.DataFrame(
@@ -632,7 +578,9 @@ def test_us_probe_recovers_via_stooq_fallback_when_yfinance_fails(monkeypatch) -
     stooq = StooqAdapter(
         fetcher=fake_stooq_fetch,
         min_request_interval_seconds=0.0,
-        retry_policy=RetryPolicy(max_attempts=1, base_delay_seconds=0.0, max_delay_seconds=0.0, jitter_ratio=0.0),
+        retry_policy=RetryPolicy(
+            max_attempts=1, base_delay_seconds=0.0, max_delay_seconds=0.0, jitter_ratio=0.0
+        ),
     )
     router = MarketDataRouter(
         adapters=[FlakyYahoo(), stooq, StubCboe()],  # type: ignore[list-item]
@@ -655,14 +603,8 @@ def test_us_probe_recovers_via_stooq_fallback_when_yfinance_fails(monkeypatch) -
     assert any("s=axon.us" in url for url in stooq_urls)
 
 
-def test_us_lagging_vxn_blocks_qqq_rotation_without_blocking_us_x1_3(
-    monkeypatch,
-) -> None:
+def test_us_lagging_vxn_blocks_qqq_rotation_without_blocking_us_x1_3() -> None:
     """^VXN is contract-required for qqq_rotation; lagging ^VXN must block qqq_rotation."""
-
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
 
     class LaggingVxnRouter(FakeRouter):
         def fetch_daily_bars(self, *, symbol: str, **kwargs):
@@ -699,10 +641,6 @@ def test_us_unavailable_equity_with_published_cutoff_falls_back_delayed_and_exit
 
     import json
     import sys
-    import scripts.data.resolve_formal_provider_cutoff as module
-
-    monkeypatch.setattr(module, "PROBE_DELAY_SECONDS", 0.0)
-    monkeypatch.setattr(module, "PROBE_RETRY_DELAY_SECONDS", 0.0)
 
     class DeadAaoiRouter(FakeRouter):
         def fetch_daily_bars(self, *, symbol: str, **kwargs):
@@ -828,3 +766,24 @@ def test_us_unavailable_equity_with_published_cutoff_falls_back_delayed_and_exit
     both_payload = json.loads(out_both.read_text(encoding="utf-8"))
     assert both_payload["status"] == "blocked"
     assert both_payload["effective_cutoff"] is None
+
+
+def test_christmas_reuses_latest_verified_session_without_probing() -> None:
+    from datetime import datetime, timezone
+    from src.research.market_session_clock import completed_market_date
+
+    now = datetime(2026, 12, 28, 17, 18, tzinfo=timezone.utc)
+    cutoff = completed_market_date("us", now.date().isoformat(), now_utc=now)
+    router = FakeRouter(None)
+    receipt = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff=cutoff,
+        seed_cutoff="2026-12-23",
+        published_cutoff="2026-12-24",
+        router=router,  # type: ignore[arg-type]
+    )
+    assert receipt["status"] == "current"
+    assert receipt["effective_cutoff"] == "2026-12-24"
+    assert receipt["effective_seed_cutoff"] == "2026-12-23"
+    assert receipt["watermark_source"] == "published_catalog"
+    assert not router.requests

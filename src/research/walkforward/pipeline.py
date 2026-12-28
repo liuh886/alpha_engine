@@ -23,7 +23,6 @@ from typing import Any, Callable
 
 import numpy as np
 import pandas as pd
-from exchange_calendars import get_calendar
 from scipy.stats import spearmanr
 
 from src.data.research_slice import (
@@ -31,6 +30,7 @@ from src.data.research_slice import (
     DataSliceRequest,
     get_research_data_slice,
 )
+from src.research.market_session_clock import exchange_calendar
 from src.research.walkforward.contracts import (
     DEFAULT_PIT_LIMITATIONS,
     FoldResult,
@@ -129,7 +129,7 @@ def _get_exchange_calendar(market: str):
     calendar_name = {"us": "XNYS", "cn": "XSHG"}.get(market)
     if calendar_name is None:
         raise ValueError(f"unsupported_market_for_exchange_calendar: {market}")
-    return get_calendar(calendar_name)
+    return exchange_calendar(calendar_name)
 
 
 def _format_blocked_reasons(raw_reasons: Any) -> tuple[str, ...]:

@@ -12,26 +12,20 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from src.research.market_session_clock import EXCHANGE_CALENDAR_IDS
+from src.research.market_session_clock import EXCHANGE_CALENDAR_IDS, exchange_calendar
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = ROOT / "configs" / "factor_api" / "market_schedule.json"
 
 
 def build_schedule(start: str, end: str, markets: tuple[str, ...] = ("us", "cn")) -> dict:
-    import exchange_calendars as xcals
-    import pandas as pd
-
     sessions_by_market: dict[str, dict] = {}
     for market in markets:
         calendar_id = EXCHANGE_CALENDAR_IDS[market]
-        calendar = xcals.get_calendar(calendar_id)
-        last_session = calendar.last_session.date().isoformat()
-        first_session = calendar.first_session.date().isoformat()
-        effective_start = max(start, first_session)
-        effective_end = min(end, last_session)
+        # Pin both bounds. A rolling default end previously truncated the built schedule.
+        calendar = exchange_calendar(calendar_id, start=start, end=end)
         sessions: list[dict[str, str]] = []
-        for session in calendar.sessions_in_range(effective_start, effective_end):
+        for session in calendar.sessions:
             close = calendar.session_close(session).tz_convert("UTC")
             sessions.append(
                 {
@@ -41,8 +35,8 @@ def build_schedule(start: str, end: str, markets: tuple[str, ...] = ("us", "cn")
             )
         sessions_by_market[market] = {
             "calendar_id": calendar_id,
-            "first_session": effective_start,
-            "last_session": effective_end,
+            "first_session": sessions[0]["session"],
+            "last_session": sessions[-1]["session"],
             "sessions": sessions,
         }
     return {

@@ -98,9 +98,11 @@ def audit_market(root: Path, catalog: dict) -> dict:
     import exchange_calendars as xc
     import yaml
 
+    from src.research.market_session_clock import exchange_calendar
+
     market = catalog['market']
     calendar_name = 'XNYS' if market == 'us' else 'XSHG'
-    cal = xc.get_calendar(calendar_name, start=catalog['start'], end=catalog['cutoff'])
+    cal = exchange_calendar(calendar_name, start=catalog['start'], end=catalog['cutoff'])
     sessions = [x.strftime('%Y-%m-%d') for x in cal.sessions]
     lifecycle_path = root / 'configs/data_quality/symbol_identity_and_lifecycle_v1.yaml'
     rules = yaml.safe_load(lifecycle_path.read_text(encoding='utf-8'))['rules'] if lifecycle_path.exists() else {}
