@@ -1,0 +1,76 @@
+{
+  "schema_version": "research_protocol_v1",
+  "hypothesis": "Earlier availability of original statements versus the comparable year-ago period predicts higher relative returns over ten sessions conditional on prior lag and reported profitability change. Availability is a proxy, not proof of filing behavior.",
+  "direction": "positive",
+  "label": {
+    "definition": "next_10_session_open_to_open_return",
+    "entry_price": "t_plus_1_session_open",
+    "exit_price": "t_plus_11_session_open",
+    "purge_overlap_sessions": 10
+  },
+  "tradable_time": "next_open",
+  "costs": {
+    "base_cost_bps": 30.0,
+    "stress_multipliers": [
+      1.0,
+      2.0,
+      3.0
+    ],
+    "definition": "US 30 bps round trip on half-L1 turnover plus separate full turnover double cost stress."
+  },
+  "sample": {
+    "market": "us",
+    "pool_id": "us_selected_equities_v2",
+    "start": "2021-04-06",
+    "end": "2026-11-10",
+    "as_of_cutoff": "2026-11-10",
+    "classification": "retrospective",
+    "data_seen_before": true,
+    "classification_note": "Fixed selected pool, reconstructed filings and static sectors. This study is a historical test only. The separate US momentum holdout stays locked.",
+    "archive_sha256": "15466c31bfb63fcb42bfe66f6ad282e90631be2320486193ce1672c3d8f8078e",
+    "minimum_symbols": 45,
+    "benchmark": "QQQ",
+    "base_cost_bps": 30
+  },
+  "baselines": [
+    "equal_weight_pool_on_identical_names",
+    "cost_matched_20_day_momentum_top_quintile",
+    "local_reference"
+  ],
+  "trial_family": "filing_timeliness_v1",
+  "holding_period_sessions": 10,
+  "primary_metric": "mean_rank_ic_and_net_basket_excess",
+  "elimination_rule": "Require 60 complete windows and at least 70% coverage, lower 95% block IC bound above zero, positive mean IC in all four years, q below 0.10, Bonferroni p below 0.05, excess DSR at least 0.95, positive double-cost excess against both EW and momentum, positive winsorized IC and positive double-cost full-turnover EW excess over at least 24 dates where all baskets pass the existing opening-gap and volume stress. Reject any missing check, sign reversal, secondary substitution or data change. No factor reclassification or auto-promotion. This is not prospective alpha verification.",
+  "maximum_trials": 117,
+  "screened_variants": [
+    "One positive earlier availability score in US87"
+  ],
+  "protocol_id": "filing_timeliness_v1_20261228",
+  "research_only": true,
+  "trade_ready": false,
+  "candidate_factors": [
+    "filing.earlier_yoy"
+  ],
+  "primary_model": "filing.earlier_yoy",
+  "eligibility": "Every tenth session from index 60. Require 21 consecutive eligible positive finite closes and volumes. Use the existing US original filing pair filter: latest visible fiscal period aged 0-180 days, unique same type and fiscal period 340-390 days earlier. All three USD fields in each original 10-Q/K must be available strictly before signal day with lags 0-120 days. No imputation. Missing settlement open blocks the date. Corporate actions and reconstructed PIT inputs lack independent certification.",
+  "transform": "Lag in calendar days from period end through last available field in each document. Rank prior minus current lag. Residualize cross-section on sector and fiscal period indicators and ranks of log assets, 5 and 20 session returns, prior lag and annualized ROA change. Standardize. Repeat with 2.5/97.5 percentile clipping of raw score for robustness only.",
+  "training": "No search or predictive fitting. Evaluate from January 2023 with full initial turnover. Retrospective only. Separate US momentum holdout remains sealed.",
+  "prior_trial_count": 116,
+  "statistics": {
+    "seed": 42,
+    "bootstrap_iterations": 10000,
+    "bootstrap_block_size": 5,
+    "maximum_fdr": 0.1,
+    "minimum_dsr": 0.95,
+    "minimum_windows": 60,
+    "minimum_stress_windows": 24,
+    "minimum_positive_years": 4,
+    "minimum_ic": 0,
+    "cap_outliers": [
+      0.025,
+      0.975
+    ],
+    "method": "One directional test following 116 budgeted slots. Moving-block bootstrap, DSR, BH with other slots assigned p=1 and one-sided p times 117 below 0.05. Scope excludes uncounted historical ideas."
+  },
+  "preregistered_at_utc": "2026-12-28T12:37:11Z"
+}
