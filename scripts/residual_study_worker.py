@@ -165,6 +165,7 @@ def filing_change(events, day, *, timing=False):
         return dict(
             assets=a,
             earlier=prior - lag(doc),
+            disclosed=max(r["available_at"][:10] for r in docs[doc]),
             prior=prior,
             period=doc[2],
             profitability=(4 if doc[1] == "10-Q" else 1) * (profit - profit0),
@@ -545,8 +546,13 @@ def run():
         "volume_surprise",
         "market_asymmetry",
         "filing_timeliness",
+        "peer_profit",
     }:
-        if paired == "filing_timeliness":
+        if paired == "peer_profit":
+            from scripts.delay_transfer import run_peer as transfer
+
+            filename, result = "peer_protocol.json", "peer-results.json"
+        elif paired == "filing_timeliness":
             from scripts.delay_transfer import run_timing as transfer
 
             filename, result = "timing_protocol.json", "timing-results.json"
@@ -569,7 +575,9 @@ def run():
 
         archives = {
             market: CONTENT / (market + ".zip")
-            for market in (("us",) if paired == "filing_timeliness" else ("us", "cn"))
+            for market in (
+                ("us",) if paired in {"filing_timeliness", "peer_profit"} else ("us", "cn")
+            )
         }
         for market, path in archives.items():
             verify_archive(path, f"AE_{market.upper()}_SHA256")

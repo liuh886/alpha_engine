@@ -149,6 +149,7 @@ def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
             "volume_protocol.json",
             "asymmetry_protocol.json",
             "timing_protocol.json",
+            "peer_protocol.json",
         }
         assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
         assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
@@ -279,3 +280,45 @@ def test_timing_refuses_extra_market_and_records_missing_pairs(tmp_path):
     assert audit["blocked"] == "coverage"
     assert audit["missing"]["statement"] == ["a"]
     assert audit["missing"]["history"] == ["b"]
+
+
+def test_peer_clock_self_and_minimum_support():
+    dates = pd.date_range("2024-01-01", periods=81).strftime("%Y-%m-%d")
+    t = np.arange(81)
+    price = np.cumprod(1 + 0.01 * np.sin(t))
+    market = pd.Series(np.cumprod(1 + 0.01 * np.cos(t)), index=dates)
+    closes = pd.DataFrame({k: price for k in "abcde"}, index=dates)
+    closes["f"] = 1
+    data = pd.DataFrame(
+        dict(
+            disclosed=[dates[-2]] * 3 + [dates[-21], dates[-1], dates[-2]],
+            profitability=[99, 1, 3, 100, 200, 300],
+        ),
+        index=list("abcdef"),
+    )
+    scores, log = dt.peer_profit(closes, market, data)
+    assert log["senders"] == list("abc")
+    assert log["constant_residual"] == ["f"]
+    assert scores.a == pytest.approx(2)
+    closes.iloc[-20:, 0] = 7
+    data.loc["a", "profitability"] = -500
+    assert dt.peer_profit(closes, market, data)[0].a == pytest.approx(2)
+    data.loc["b", "disclosed"] = dates[-1]
+    scores, log = dt.peer_profit(closes, market, data)
+    assert log["insufficient_peers"] == ["a", "c"]
+    assert "a" not in scores
+    data["disclosed"] = dates[-1]
+    assert dt.peer_profit(closes, market, data)[0].empty
+    with pytest.raises(ValueError, match="clock"):
+        dt.peer_profit(closes, market[::-1], data)
+
+
+def test_peer_pin_and_single_market(tmp_path):
+    from scripts.prepare_residual_study import PEER_PROTOCOL
+
+    cfg = validate_research_protocol(json.loads(PEER_PROTOCOL.read_bytes()))
+    assert protocol_sha256(cfg) == dt.PEER_PIN
+    assert cfg["sample"] == frozen()["sample"]
+    assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 118
+    with pytest.raises(ValueError, match="Protocol mismatch"):
+        dt.run_peer(cfg, dict(us=None, cn=None), tmp_path / "wrong")
