@@ -152,3 +152,17 @@ test('every product route keeps one heading, one research boundary and no overfl
 
   expect(consoleErrors).toEqual([]);
 });
+
+test('an interrupted entry module offers an explicit recovery without changing the requested route', async ({ page }) => {
+  await installMembershipFixture(page, { loading: false, isPro: false, user: null });
+  await page.route('**/assets/index-*.js', route => route.abort('connectionreset'), { times: 1 });
+  const html = await page.goto('/#/app');
+  expect(html?.status()).toBe(200);
+  expect((await html!.body()).length).toBeLessThan(16 * 1024);
+  const boot = page.getByRole('region', { name: 'Starting the console' });
+  await expect(boot).toBeVisible();
+  await boot.getByRole('button', { name: 'Reload console' }).click();
+  await expect(page.getByRole('region', { name: 'Performance vs benchmark' })).toBeVisible();
+  await expect(boot).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe('#/app');
+});

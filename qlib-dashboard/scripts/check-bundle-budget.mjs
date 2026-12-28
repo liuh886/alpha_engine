@@ -7,9 +7,8 @@
  * The build is intentionally owned by the caller. This keeps CI to one
  * production build instead of rebuilding the application just to measure it.
  *
- * Because this project inlines its generated application assets, the chunk is
- * normally inlined into dist/index.html. Standalone runtime files such as the
- * service worker are measured in addition to every inline script.
+ * Count all generated route chunks and public runtime files, including
+ * any inline scripts, even when a route is not part of the first page load.
  *
  * Usage: npm run build && node scripts/check-bundle-budget.mjs
  * Exit 0 = pass, Exit 1 = missing/stale artifact or over budget.
