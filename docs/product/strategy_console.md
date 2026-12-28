@@ -76,19 +76,36 @@ choose a new directory outside the checkout and use
 uv run python -m scripts.prepare_residual_study "$EXCHANGE" --approved-private-copy --study paired_runtime
 ```
 
-Upload `runtime.zip` and the two sealed archives. Set `AE_RUNTIME_SHA256`
-from this packaging run. Pass the original `AE_US_SHA256`, `AE_CN_SHA256`
-and the chosen `AE_STUDY` in place of `AE_INPUT_SHA256`.
-`volatility_transfer` writes `volatility.json` and `delay_transfer` writes
-`delay-results.json`. The fixed `volume_surprise` screen writes
-`volume-results.json` using the same two sealed inputs. Its positive
-direction, lagged median and 114 comparison slots are fixed in
-`configs/research_protocols/volume_surprise_v1_20261228.json`. Treat volume
-discontinuities and any unverified historical action adjustments as
-limitations. Use `AE_STUDY=market_asymmetry` for the fixed two-slope
-diagnostic. It writes `asymmetry-results.json` using the same frozen
-exchanges. Its slope difference cannot establish downside protection
-on its own. Single-market runs write `result.json`.
+Upload `runtime.zip` and only the sealed files required for the chosen study.
+Each uploaded file has an independent local SHA-256 passed to the worker.
+Use `AE_RUNTIME_SHA256` for the runtime, `AE_US_SHA256` for `us.zip`,
+`AE_CN_SHA256` for `cn.zip`, and `AE_CASH_SHA256` for `cash.json`.
+Each original exchange is also pinned by the frozen study protocol.
+Set `AE_STUDY` according to the table. The standalone original residual
+worker still uses `AE_INPUT_SHA256` and writes `result.json`.
+
+| AE_STUDY | Sealed inputs | Result in /content |
+| --- | --- | --- |
+| volatility_transfer | US, CN | volatility.json |
+| delay_transfer | US, CN | delay-results.json |
+| volume_surprise | US, CN | volume-results.json |
+| market_asymmetry | US, CN | asymmetry-results.json |
+| volatility_state | US, CN | state-results.json |
+| filing_timeliness | US | timing-results.json |
+| peer_profit | US | peer-results.json |
+| annual_cash | US, cash | cash-results.json |
+| joint_cash | US, cash | joint-results.json |
+
+The worker's `paired_studies()` drives both local packaging and Colab dispatch.
+The two cash studies additionally require the exact private SEC extract identified
+by `sample.cash_sha256`. Do not reconstruct it from a newer feed. The joint
+study compares two expanding fits on identical names and dates. Report the
+paired change in rank IC and the paired net return after double costs. The price
+control cannot replace a rejected challenger. Incomplete opens at a shared
+turnover boundary can invalidate both adjoining labels. The fixed pools and
+historically reconstructed company filings limit all claims. A positive
+historical test would still need independent confirmation.
+
 On a connection loss check for the result before retrying.
 Compare remote and local digests, verify the protocol, cutoffs, complete
 variant set and flags, then record each outcome with

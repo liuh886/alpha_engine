@@ -17,28 +17,10 @@ from src.research import cloud_exchange
 from src.research.research_protocol import protocol_sha256, validate_research_protocol
 from src.research.trial_registry import list_trial_attempts
 
-from scripts.residual_study_worker import PROTOCOL_PINS
-from scripts.volatility_transfer import PIN as RISK_PIN
-from scripts.delay_transfer import (
-    PIN as DELAY_PIN,
-    VOLUME_PIN,
-    ASYMMETRY_PIN,
-    TIMING_PIN,
-    PEER_PIN,
-    STATE_PIN,
-    CASH_PIN,
-)
+from scripts.residual_study_worker import PROTOCOL_PINS, paired_studies
 
-CASH_PROTOCOL = Path("configs/research_protocols/annual_cash_v1_20261228.json")
-STATE_PROTOCOL = Path("configs/research_protocols/volatility_state_v1_20261228.json")
-PEER_PROTOCOL = Path("configs/research_protocols/peer_profit_v1_20261228.json")
-TIMING_PROTOCOL = Path("configs/research_protocols/filing_timeliness_v1_20261228.json")
-ASYMMETRY_PROTOCOL = Path("configs/research_protocols/market_asymmetry_v1_20261228.json")
-VOLUME_PROTOCOL = Path("configs/research_protocols/volume_surprise_v1_20261228.json")
-DELAY_PROTOCOL = Path("configs/research_protocols/cross_sectional_delay_v1_20261228.json")
 REFERENCE = Path("configs/pools/reference_instrument_registry_v1.yaml")
 WORKER = Path("scripts/residual_study_worker.py")
-RISK_PROTOCOL = Path("configs/research_protocols/volatility_persistence_20d_v1_20261227.json")
 
 
 def digest(path: Path) -> str:
@@ -69,24 +51,14 @@ def runtime_modules() -> list[Path]:
 
 
 def pinned_protocols() -> dict[str, dict]:
-    risk = validate_research_protocol(json.loads(RISK_PROTOCOL.read_bytes()))
-    library = Path(risk["library"])
-    if protocol_sha256(risk) != RISK_PIN or digest(library) != risk["library_sha256"]:
-        raise ValueError("Risk protocol or factor library mismatch")
-    protocols = {"risk": risk}
-    for name, path, pin in (
-        ("delay", DELAY_PROTOCOL, DELAY_PIN),
-        ("volume", VOLUME_PROTOCOL, VOLUME_PIN),
-        ("asymmetry", ASYMMETRY_PROTOCOL, ASYMMETRY_PIN),
-        ("timing", TIMING_PROTOCOL, TIMING_PIN),
-        ("peer", PEER_PROTOCOL, PEER_PIN),
-        ("state", STATE_PROTOCOL, STATE_PIN),
-        ("cash", CASH_PROTOCOL, CASH_PIN),
-    ):
-        cfg = validate_research_protocol(json.loads(path.read_bytes()))
-        if protocol_sha256(cfg) != pin:
-            raise ValueError(f"{name.title()} protocol mismatch")
-        protocols[name] = cfg
+    protocols = {}
+    for entry in paired_studies().values():
+        if entry.key in protocols:
+            raise ValueError("Duplicate packaged study")
+        protocols[entry.key] = entry.validate(entry.path.read_bytes())
+    risk = protocols["risk"]
+    if digest(Path(risk["library"])) != risk["library_sha256"]:
+        raise ValueError("Risk factor library mismatch")
     return protocols
 
 
@@ -114,14 +86,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
             raise ValueError("Choose an exchange outside the checkout")
         tracked = [
             *runtime_modules(),
-            DELAY_PROTOCOL,
-            RISK_PROTOCOL,
-            VOLUME_PROTOCOL,
-            ASYMMETRY_PROTOCOL,
-            TIMING_PROTOCOL,
-            PEER_PROTOCOL,
-            STATE_PROTOCOL,
-            CASH_PROTOCOL,
+            *(entry.path for entry in paired_studies().values()),
             Path(__file__),
         ]
         if subprocess.check_output(["git", "status", "--porcelain", "--", *tracked]):
@@ -200,14 +165,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
         protocol_path,
         taxonomy,
         config,
-        RISK_PROTOCOL,
-        DELAY_PROTOCOL,
-        VOLUME_PROTOCOL,
-        ASYMMETRY_PROTOCOL,
-        TIMING_PROTOCOL,
-        PEER_PROTOCOL,
-        STATE_PROTOCOL,
-        CASH_PROTOCOL,
+        *(entry.path for entry in paired_studies().values()),
         library,
         Path("scripts/prepare_residual_study.py"),
         *modules,

@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from scripts import delay_transfer as dt
+from scripts.residual_study_worker import paired_studies
 from src.research.research_protocol import protocol_sha256, validate_research_protocol
 
 
@@ -134,7 +135,8 @@ def test_signal_clock_and_both_stress_fits(monkeypatch):
 def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
     from zipfile import ZipFile
 
-    from scripts.prepare_residual_study import RISK_PIN, pack_runtime, runtime_modules
+    from scripts.prepare_residual_study import pack_runtime, runtime_modules
+    from scripts.volatility_transfer import PIN as RISK_PIN
 
     target = pack_runtime(tmp_path)
     files = {module.as_posix() for module in runtime_modules()}
@@ -152,6 +154,7 @@ def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
             "peer_protocol.json",
             "state_protocol.json",
             "cash_protocol.json",
+            "joint_protocol.json",
         }
         assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
         assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
@@ -168,7 +171,7 @@ def test_paired_exchange_refuses_checkout_and_drift(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="outside the checkout"):
         prep.prepare(Path.cwd() / "study", "paired_runtime")
-    monkeypatch.setattr(prep, "DELAY_PIN", "9" * 64)
+    monkeypatch.setattr(dt, "PIN", "9" * 64)
     with pytest.raises(ValueError, match="Delay protocol"):
         prep.pack_runtime(tmp_path)
     assert not (tmp_path / "runtime.zip").exists()
@@ -195,9 +198,10 @@ def test_volume_surprise_preceding_median_and_exclusions():
 
 
 def test_volume_protocol_rejects_substitution(tmp_path):
-    from scripts.prepare_residual_study import VOLUME_PROTOCOL
 
-    cfg = validate_research_protocol(json.loads(VOLUME_PROTOCOL.read_bytes()))
+    cfg = validate_research_protocol(
+        json.loads(paired_studies()["volume_surprise"].path.read_bytes())
+    )
     assert protocol_sha256(cfg) == dt.VOLUME_PIN
     assert cfg["prior_trial_count"] + 1 == cfg["maximum_trials"] == 114
     assert cfg["sample"]["end"] < "2026-11-20"
@@ -250,9 +254,10 @@ def test_asymmetry_requires_two_sided_market_support_and_full_rank():
 
 
 def test_asymmetry_protocol_cannot_substitute_market_or_direction(tmp_path):
-    from scripts.prepare_residual_study import ASYMMETRY_PROTOCOL
 
-    cfg = validate_research_protocol(json.loads(ASYMMETRY_PROTOCOL.read_bytes()))
+    cfg = validate_research_protocol(
+        json.loads(paired_studies()["market_asymmetry"].path.read_bytes())
+    )
     assert protocol_sha256(cfg) == dt.ASYMMETRY_PIN
     assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 116
     assert cfg["sample"]["end"] < "2026-11-20"
@@ -266,9 +271,10 @@ def test_asymmetry_protocol_cannot_substitute_market_or_direction(tmp_path):
 
 
 def test_timing_refuses_extra_market_and_records_missing_pairs(tmp_path):
-    from scripts.prepare_residual_study import TIMING_PROTOCOL
 
-    cfg = validate_research_protocol(json.loads(TIMING_PROTOCOL.read_bytes()))
+    cfg = validate_research_protocol(
+        json.loads(paired_studies()["filing_timeliness"].path.read_bytes())
+    )
     assert protocol_sha256(cfg) == dt.TIMING_PIN
     assert cfg["sample"] == frozen()["sample"]
     assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 117
@@ -316,9 +322,8 @@ def test_peer_clock_self_and_minimum_support():
 
 
 def test_peer_pin_and_single_market(tmp_path):
-    from scripts.prepare_residual_study import PEER_PROTOCOL
 
-    cfg = validate_research_protocol(json.loads(PEER_PROTOCOL.read_bytes()))
+    cfg = validate_research_protocol(json.loads(paired_studies()["peer_profit"].path.read_bytes()))
     assert protocol_sha256(cfg) == dt.PEER_PIN
     assert cfg["sample"] == frozen()["sample"]
     assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 118
@@ -349,9 +354,10 @@ def test_state_signal_separates_recent_market_from_prior_and_removes_beta(scale,
 
 
 def test_both_states_must_pass_and_no_substitution(tmp_path):
-    from scripts.prepare_residual_study import STATE_PROTOCOL
 
-    cfg = validate_research_protocol(json.loads(STATE_PROTOCOL.read_bytes()))
+    cfg = validate_research_protocol(
+        json.loads(paired_studies()["volatility_state"].path.read_bytes())
+    )
     assert protocol_sha256(cfg) == dt.STATE_PIN
     assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 2 == 120
     with pytest.raises(ValueError, match="Protocol mismatch"):
@@ -366,10 +372,11 @@ def test_both_states_must_pass_and_no_substitution(tmp_path):
 
 
 def test_state_reserves_other_market_without_using_its_result():
-    from scripts.prepare_residual_study import STATE_PROTOCOL
     from scripts.residual_study_worker import padded_family
 
-    cfg = validate_research_protocol(json.loads(STATE_PROTOCOL.read_bytes()))
+    cfg = validate_research_protocol(
+        json.loads(paired_studies()["volatility_state"].path.read_bytes())
+    )
     with pytest.raises(ValueError, match="Trial count mismatch"):
         padded_family([0.02], cfg)
     assert padded_family([0.02], cfg, reserved=1) == [0.02] + [1.0] * 119
@@ -413,12 +420,59 @@ def test_annual_cash_requires_original_same_duration_and_conservative_availabili
 
 
 def test_cash_rejects_replaced_extract(tmp_path):
-    from scripts.prepare_residual_study import CASH_PROTOCOL
 
-    cfg = validate_research_protocol(json.loads(CASH_PROTOCOL.read_bytes()))
+    cfg = validate_research_protocol(json.loads(paired_studies()["annual_cash"].path.read_bytes()))
     assert protocol_sha256(cfg) == dt.CASH_PIN
     assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 121
     bad = tmp_path / "bad"
     bad.write_bytes(b"{}")
     with pytest.raises(ValueError, match="Cash extract mismatch"):
         dt.run_cash(cfg, dict(us=None, cash=bad), tmp_path / "wrong")
+
+
+@pytest.mark.parametrize(
+    ("mode", "files", "result"),
+    [
+        ("volatility_transfer", ["us.zip", "cn.zip"], "volatility.json"),
+        ("delay_transfer", ["us.zip", "cn.zip"], "delay-results.json"),
+        ("volume_surprise", ["us.zip", "cn.zip"], "volume-results.json"),
+        ("market_asymmetry", ["us.zip", "cn.zip"], "asymmetry-results.json"),
+        ("filing_timeliness", ["us.zip"], "timing-results.json"),
+        ("peer_profit", ["us.zip"], "peer-results.json"),
+        ("volatility_state", ["us.zip", "cn.zip"], "state-results.json"),
+        ("joint_cash", ["us.zip", "cash.json"], "joint-results.json"),
+        ("annual_cash", ["us.zip", "cash.json"], "cash-results.json"),
+    ],
+)
+def test_runtime_dispatch_validates_each_source_before_call(
+    tmp_path, monkeypatch, mode, files, result
+):
+    from hashlib import sha256
+    from scripts import residual_study_worker as worker
+    from scripts.prepare_residual_study import pack_runtime
+
+    runtime = pack_runtime(tmp_path)
+    entry = paired_studies()[mode]
+
+    def fake(protocol, inputs, target):
+        assert protocol_sha256(protocol) == entry.pin
+        assert [p.name for p in inputs.values()] == files
+        assert target == tmp_path / result
+        target.write_bytes(b"receipt")
+
+    monkeypatch.setattr(worker, "CONTENT", tmp_path)
+    monkeypatch.setattr(worker, "paired_studies", lambda: {mode: entry._replace(transfer=fake)})
+    for name in files:
+        p = tmp_path / name
+        p.write_bytes(name.encode())
+        var = f"AE_{p.stem.upper()}_SHA256"
+        monkeypatch.setenv(var, sha256(p.read_bytes()).hexdigest())
+    expected = sha256(p.read_bytes()).hexdigest()
+    monkeypatch.setenv(var, "0" * 64)
+    with pytest.raises(ValueError, match="mismatched"):
+        worker.run_paired(mode, runtime)
+    monkeypatch.setenv(var, expected)
+    worker.run_paired(mode, runtime)
+    with pytest.raises(ValueError, match="Existing result"):
+        worker.run_paired(mode, runtime)
+    assert (tmp_path / result).read_bytes() == b"receipt"

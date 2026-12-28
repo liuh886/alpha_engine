@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 from statistics import correlation, fmean
 import sys
+from typing import Callable, NamedTuple
 from zipfile import ZipFile
 
 import numpy as np
@@ -536,6 +537,82 @@ def verify_archive(path: Path, variable: str) -> str:
     return digest
 
 
+class PairedStudy(NamedTuple):
+    """One pinned entry used both to package and to execute an existing study."""
+
+    key: str
+    protocol_id: str
+    pin: str
+    transfer: Callable
+
+    @property
+    def path(self):
+        return Path("configs/research_protocols") / (self.protocol_id + ".json")
+
+    @property
+    def result(self):
+        return "volatility.json" if self.key == "risk" else self.key + "-results.json"
+
+    def validate(self, raw):
+        from src.research.research_protocol import validate_research_protocol, protocol_sha256
+
+        cfg = validate_research_protocol(json.loads(raw))
+        checked(
+            cfg["protocol_id"] == self.protocol_id and protocol_sha256(cfg) == self.pin,
+            f"{self.key.title()} protocol mismatch",
+        )
+        return cfg
+
+
+def paired_studies():
+    # Imports are lazy: the standalone Colab worker must verify runtime.zip first.
+    from scripts import delay_transfer as dt, volatility_transfer as risk
+
+    return {
+        "volatility_transfer": PairedStudy(
+            "risk", "volatility_persistence_20d_v1_20261227", risk.PIN, risk.run
+        ),
+        "delay_transfer": PairedStudy("delay", "cross_sectional_delay_v1_20261228", dt.PIN, dt.run),
+        "volume_surprise": PairedStudy(
+            "volume", "volume_surprise_v1_20261228", dt.VOLUME_PIN, dt.run_volume
+        ),
+        "market_asymmetry": PairedStudy(
+            "asymmetry", "market_asymmetry_v1_20261228", dt.ASYMMETRY_PIN, dt.run_asymmetry
+        ),
+        "filing_timeliness": PairedStudy(
+            "timing", "filing_timeliness_v1_20261228", dt.TIMING_PIN, dt.run_timing
+        ),
+        "peer_profit": PairedStudy("peer", "peer_profit_v1_20261228", dt.PEER_PIN, dt.run_peer),
+        "volatility_state": PairedStudy(
+            "state", "volatility_state_v1_20261228", dt.STATE_PIN, dt.run_state
+        ),
+        "joint_cash": PairedStudy("joint", "joint_cash_v1_20261229", dt.JOINT_PIN, dt.run_joint),
+        "annual_cash": PairedStudy("cash", "annual_cash_v1_20261228", dt.CASH_PIN, dt.run_cash),
+    }
+
+
+def run_paired(mode, runtime):
+    selected = paired_studies().get(mode)
+    checked(selected is not None, "Unknown study")
+    target = CONTENT / selected.result
+    checked(not target.exists(), "Existing result: download and verify it instead")
+    filename = selected.key + "_protocol.json"
+    with ZipFile(runtime) as z:
+        checked(z.namelist().count(filename) == 1, "Missing or ambiguous protocol")
+        cfg = selected.validate(z.read(filename))
+    archives = {
+        cfg[k]["market"]: CONTENT / (cfg[k]["market"] + ".zip")
+        for k in ("sample", "replication")
+        if k in cfg
+    }
+    if "cash_sha256" in cfg["sample"]:
+        archives["cash"] = CONTENT / "cash.json"
+    for key, path in archives.items():
+        verify_archive(path, f"AE_{key.upper()}_SHA256")
+    selected.transfer(cfg, archives, target)
+    print(mode, sha256(target.read_bytes()).hexdigest())
+
+
 def run():
     import time
 
@@ -545,69 +622,11 @@ def run():
     sys.path.insert(0, str(runtime))
     from src.research.cloud_exchange import verify
 
-    paired = os.environ.get("AE_STUDY")
-    if paired in {
-        "volatility_transfer",
-        "delay_transfer",
-        "volume_surprise",
-        "market_asymmetry",
-        "filing_timeliness",
-        "peer_profit",
-        "volatility_state",
-        "annual_cash",
-    }:
-        if paired == "annual_cash":
-            from scripts.delay_transfer import run_cash as transfer
-
-            filename, result = "cash_protocol.json", "cash-results.json"
-        elif paired == "volatility_state":
-            from scripts.delay_transfer import run_state as transfer
-
-            filename, result = "state_protocol.json", "state-results.json"
-        elif paired == "peer_profit":
-            from scripts.delay_transfer import run_peer as transfer
-
-            filename, result = "peer_protocol.json", "peer-results.json"
-        elif paired == "filing_timeliness":
-            from scripts.delay_transfer import run_timing as transfer
-
-            filename, result = "timing_protocol.json", "timing-results.json"
-        elif paired == "market_asymmetry":
-            from scripts.delay_transfer import run_asymmetry as transfer
-
-            filename, result = "asymmetry_protocol.json", "asymmetry-results.json"
-        elif paired == "volume_surprise":
-            from scripts.delay_transfer import run_volume as transfer
-
-            filename, result = "volume_protocol.json", "volume-results.json"
-        elif paired == "delay_transfer":
-            from scripts.delay_transfer import run as transfer
-
-            filename, result = "delay_protocol.json", "delay-results.json"
-        else:
-            from scripts.volatility_transfer import run as transfer
-
-            filename, result = "risk_protocol.json", "volatility.json"
-
-        archives = {
-            market: CONTENT / (market + ".zip")
-            for market in (
-                ("us",)
-                if paired in {"filing_timeliness", "peer_profit", "annual_cash"}
-                else ("us", "cn")
-            )
-        }
-        if paired == "annual_cash":
-            archives["cash"] = CONTENT / "cash.json"
-        for market, path in archives.items():
-            verify_archive(path, f"AE_{market.upper()}_SHA256")
-        target = CONTENT / result
-        with ZipFile(runtime) as z:
-            transfer(json.loads(z.read(filename)), archives, target)
-        print(paired, sha256(target.read_bytes()).hexdigest())
+    mode = os.environ.get("AE_STUDY", "residual")
+    if mode != "residual":
+        run_paired(mode, runtime)
         return
 
-    checked(os.environ.get("AE_STUDY", "residual") == "residual", "Unknown study")
     archive = CONTENT / "input.zip"
     verify_archive(archive, "AE_INPUT_SHA256")
     target = CONTENT / "result.json"
