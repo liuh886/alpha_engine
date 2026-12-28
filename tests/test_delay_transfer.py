@@ -1,0 +1,168 @@
+"""Synthetic method checks only. No governed panel or observed price enters these tests."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from scripts import delay_transfer as dt
+from src.research.research_protocol import protocol_sha256, validate_research_protocol
+
+
+def frozen():
+    p = Path("configs/research_protocols/cross_sectional_delay_v1_20261228.json")
+    spec = validate_research_protocol(json.loads(p.read_bytes()))
+    assert protocol_sha256(spec) == dt.PIN
+    return spec
+
+
+def test_disjoint_market_inputs_and_trial_budget(tmp_path):
+    cfg = frozen()
+    assert cfg["prior_trial_count"] + len(cfg["candidate_factors"]) == cfg["maximum_trials"] == 112
+    assert cfg["sample"]["end"] < "2026-11-20"
+    assert cfg["sample"]["archive_sha256"] != cfg["replication"]["archive_sha256"]
+    bad = tmp_path / "wrong"
+    bad.write_bytes(b"replacement")
+    with pytest.raises(ValueError, match="Exchange changed"):
+        dt.study(bad, cfg["sample"], cfg)
+    cfg["training"] += "!"
+    with pytest.raises(ValueError, match="Protocol mismatch"):
+        dt.run(cfg, {"us": bad, "cn": bad}, tmp_path / "result")
+
+
+def test_own_return_excluded_and_small_sectors_blocked():
+    r = pd.DataFrame([[1.0, 2.0, 6.0, 3.0, 4.0]], columns=list("abcde"))
+    s = pd.Series(["x", "x", "x", "y", "y"], index=r.columns)
+    p = dt.peer_returns(r, s)
+    assert p.loc[0, "a"] == 4 and p.loc[0, "b"] == 3.5
+    assert p[["d", "e"]].isna().all().all()
+    r.loc[0, "a"] = -999
+    assert dt.peer_returns(r, s).loc[0, "a"] == 4
+
+
+def test_synthetic_known_market_and_peer_response():
+    rng = np.random.default_rng(6)
+    m, g = rng.normal(size=(2, 60))
+    residual = np.zeros(60)
+    for k in range(1, 60):
+        residual[k] = 0.2 * m[k - 1] + 0.3 * g[k - 1] - 0.1 * residual[k - 1]
+    own = m + g + residual
+    observed = dt.contributions(own, m, m + g)
+    expected = np.array([0.2, 0.3, -0.1]) * np.array(
+        [v[-1] - v[:-1].mean() for v in (m, g, residual)]
+    )
+    np.testing.assert_allclose(observed, expected, atol=1e-11)
+    assert dt.contributions(own, m, m) is None
+
+
+def test_ridge_waits_for_maturity_then_matches_augmented_solver():
+    rng = np.random.default_rng(17)
+    model = dt.ExpandingRidge()
+    opens = pd.DataFrame(rng.uniform(50, 200, (49, 9)))
+    features, labels = [np.eye(3)], [np.zeros(3)]
+    for entry in range(0, 40, 2):
+        x = rng.normal(size=(9, 3))
+        model.queue(entry, entry + 1, opens.columns, x)
+        features.append(x / 3)
+        order = np.argsort(
+            np.argsort(opens.loc[entry + 1].to_numpy() / opens.loc[entry].to_numpy())
+        )
+        labels.append((order - 4) / np.sqrt(60))
+    model.mature(opens.loc[:39])
+    assert model.n == 19 and model.last_exit == 37
+    with pytest.raises(ValueError, match="Too few"):
+        model.predict(features[0])
+    model.mature(opens.loc[:40])
+    expected = np.linalg.lstsq(np.vstack(features), np.concatenate(labels), rcond=None)[0]
+    y, coef = model.predict(np.eye(3))
+    assert model.last_exit == 39
+    np.testing.assert_allclose(coef, expected, atol=1e-12)
+    np.testing.assert_allclose(y, expected, atol=1e-12)
+    model.mature(opens)
+    assert model.n == 20
+
+
+def test_missing_or_constant_labels_exclude_entire_training_windows():
+    model = dt.ExpandingRidge()
+    opens = pd.DataFrame(np.ones((6, 3)))
+    opens.loc[2, 1] = np.nan
+    model.queue(1, 2, opens.columns, np.eye(3))
+    model.queue(3, 4, opens.columns, np.eye(3))
+    model.mature(opens)
+    assert model.n == 0
+    assert model.excluded == {2: "incomplete_label", 4: "constant_label"}
+
+
+def test_signal_clock_and_both_stress_fits(monkeypatch):
+    cfg = frozen()
+    sample = cfg["sample"]
+    rng = np.random.default_rng(5)
+    days = pd.bdate_range("2022-01-03", periods=400).strftime("%Y-%m-%d")
+    names = [f"stock{i}" for i in range(60)]
+    sectors = pd.Series(["A", "B", "C"] * 20, index=names)
+    closes = pd.DataFrame(
+        np.exp(rng.normal(0, 0.02, (400, 60)).cumsum(0)), index=days, columns=names
+    )
+    opens = closes * rng.uniform(0.98, 1.02, size=closes.shape)
+    volumes = closes * 200
+    ref = pd.DataFrame({"close": np.exp(rng.normal(0, 0.02, 400).cumsum())}, index=days)
+    model = dt.DelayForecast(sample, cfg)
+    monkeypatch.setattr(dt, "book_size", lambda *args: 75.0)
+    for t in range(60, 301, 10):
+        audit = dict(entry=days[t + 1], exit=days[t + 11])
+        frames = model(
+            audit,
+            closes.iloc[: t + 1],
+            opens.iloc[: t + 1],
+            volumes.iloc[: t + 1],
+            ref.iloc[: t + 1],
+            sectors,
+            {},
+        )
+        if days[t] < dt.TEST_START or audit["training_windows"] < 20:
+            assert frames is None
+        else:
+            assert audit["train_through"] == days[t - 9]
+            assert frames[0].shape == frames[1].shape == (60, 4)
+            assert np.isfinite(frames[0]).all().all()
+            np.testing.assert_allclose(frames[0].groupby(sectors).mean(), 0, atol=1e-8)
+    assert frames is not None
+
+
+def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
+    from zipfile import ZipFile
+
+    from scripts.prepare_residual_study import RISK_PIN, pack_runtime, runtime_modules
+
+    target = pack_runtime(tmp_path)
+    files = {module.as_posix() for module in runtime_modules()}
+    packages = {
+        name + "/__init__.py" for name in ("scripts", "src", "src/research", "src/factor_api")
+    }
+    with ZipFile(target) as archive:
+        assert archive.testzip() is None
+        assert set(archive.namelist()) == files | packages | {
+            "risk_protocol.json",
+            "delay_protocol.json",
+        }
+        assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
+        assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
+        for name in files:
+            assert archive.read(name) == Path(name).read_bytes()
+    original = target.read_bytes()
+    with pytest.raises(FileExistsError):
+        pack_runtime(tmp_path)
+    assert target.read_bytes() == original
+
+
+def test_paired_exchange_refuses_checkout_and_drift(tmp_path, monkeypatch):
+    from scripts import prepare_residual_study as prep
+
+    with pytest.raises(ValueError, match="outside the checkout"):
+        prep.prepare(Path.cwd() / "study", "paired_runtime")
+    monkeypatch.setattr(prep, "DELAY_PIN", "9" * 64)
+    with pytest.raises(ValueError, match="Delay protocol"):
+        prep.pack_runtime(tmp_path)
+    assert not (tmp_path / "runtime.zip").exists()
