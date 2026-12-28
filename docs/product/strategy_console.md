@@ -85,7 +85,10 @@ and the chosen `AE_STUDY` in place of `AE_INPUT_SHA256`.
 direction, lagged median and 114 comparison slots are fixed in
 `configs/research_protocols/volume_surprise_v1_20261228.json`. Treat volume
 discontinuities and any unverified historical action adjustments as
-limitations. Single-market runs write `result.json`.
+limitations. Use `AE_STUDY=market_asymmetry` for the fixed two-slope
+diagnostic. It writes `asymmetry-results.json` using the same frozen
+exchanges. Its slope difference cannot establish downside protection
+on its own. Single-market runs write `result.json`.
 On a connection loss check for the result before retrying.
 Compare remote and local digests, verify the protocol, cutoffs, complete
 variant set and flags, then record each outcome with

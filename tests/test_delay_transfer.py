@@ -147,6 +147,7 @@ def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
             "risk_protocol.json",
             "delay_protocol.json",
             "volume_protocol.json",
+            "asymmetry_protocol.json",
         }
         assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
         assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
@@ -204,3 +205,57 @@ def test_volume_protocol_rejects_substitution(tmp_path):
     cfg["direction"] = "negative"
     with pytest.raises(ValueError, match="Protocol mismatch"):
         dt.run_volume(cfg, inputs, tmp_path / "wrong")
+
+
+def test_asymmetry_recovers_both_slopes_and_excludes_invalid_volume():
+    m = np.tile([0.01, -0.02, 0.03, -0.01, 0.02, -0.03], 10)
+
+    def prices(returns):
+        return np.r_[1.0, (1 + returns).cumprod()]
+
+    bench = pd.Series(prices(m))
+    c = pd.DataFrame(
+        {
+            "convex": prices(np.maximum(m, 0)),
+            "linear": prices(0.5 * m),
+            "excluded": prices(m),
+            "flat": 1.0,
+        }
+    )
+    v = c * 0 + 100.0
+    v.loc[0, "excluded"] = 0
+    fit, good = dt.market_asymmetry(c, v, bench)
+    assert list(fit.index) == ["convex", "linear"]
+    assert not good["excluded"]
+    assert fit.beta.tolist() == pytest.approx([0.5, 0.5])
+    assert fit.gamma.tolist() == pytest.approx([0.5, 0])
+    with pytest.raises(ValueError, match="Misaligned"):
+        dt.market_asymmetry(c, v, bench[::-1])
+    v[:] = 0
+    assert dt.market_asymmetry(c, v, bench)[0].empty
+
+
+def test_asymmetry_requires_two_sided_market_support_and_full_rank():
+    c = pd.DataFrame({"a": np.arange(61) + 1.0})
+    assert dt.market_asymmetry(c, c, c.a)[0] is None
+    bench = pd.Series([1.0, 1.01] * 30 + [1.0])
+    assert dt.market_asymmetry(c, c, bench)[0] is None
+    bench.iloc[-1] = np.nan
+    with pytest.raises(ValueError, match="Invalid benchmark"):
+        dt.market_asymmetry(c, c, bench)
+
+
+def test_asymmetry_protocol_cannot_substitute_market_or_direction(tmp_path):
+    from scripts.prepare_residual_study import ASYMMETRY_PROTOCOL
+
+    cfg = validate_research_protocol(json.loads(ASYMMETRY_PROTOCOL.read_bytes()))
+    assert protocol_sha256(cfg) == dt.ASYMMETRY_PIN
+    assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 116
+    assert cfg["sample"]["end"] < "2026-11-20"
+    for market in ["sample", "replication"]:
+        assert cfg[market]["archive_sha256"] == frozen()[market]["archive_sha256"]
+    for field, value in [("direction", "negative"), ("sample", cfg["replication"])]:
+        with pytest.raises(ValueError, match="Protocol mismatch"):
+            dt.run_asymmetry(
+                dict(cfg, **{field: value}), dict(us=None, cn=None), tmp_path / "wrong"
+            )
