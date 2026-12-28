@@ -161,7 +161,9 @@ jobs:
           import json
           from pathlib import Path
           from src.artifacts.model_run_bundle_v2 import validate_catalog, validate_manifest
-          from src.artifacts.pages_release_verification import validate_formal_catalog, validate_public_operations
+          from src.artifacts.pages_release_verification import validate_formal_catalog, validate_public_operations, validate_shell
+
+          validate_shell(Path('_site/index.html').read_bytes())
 
           root = Path('_site/data/formal-model-runs')
           catalog = json.loads((root / 'catalog.json').read_text(encoding='utf-8'))

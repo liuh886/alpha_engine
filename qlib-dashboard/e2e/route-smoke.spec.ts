@@ -158,11 +158,13 @@ test('an interrupted entry module offers an explicit recovery without changing t
   await page.route('**/assets/index-*.js', route => route.abort('connectionreset'), { times: 1 });
   const html = await page.goto('/#/app');
   expect(html?.status()).toBe(200);
-  expect((await html!.body()).length).toBeLessThan(16 * 1024);
+  const entry = await html!.body();
+  expect(entry.length).toBeLessThan(16 * 1024);
+  expect(entry.toString()).toContain('<div id="root"></div>');
   const boot = page.getByRole('region', { name: 'Starting the console' });
   await expect(boot).toBeVisible();
   await boot.getByRole('button', { name: 'Reload console' }).click();
   await expect(page.getByRole('region', { name: 'Performance vs benchmark' })).toBeVisible();
-  await expect(boot).toHaveCount(0);
+  await expect(page.locator('#console-boot')).toBeHidden();
   expect(new URL(page.url()).hash).toBe('#/app');
 });
