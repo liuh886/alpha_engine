@@ -27,7 +27,7 @@ def audit_price_renewal(
     Even a clean projection preflight still needs original provider bytes/basis
     verification before splice admission. A catalog hash is not that certificate.
     """
-    import exchange_calendars as xcals
+    from src.research.market_session_clock import exchange_calendar
 
     catalog, security = json.loads(catalog_bytes), json.loads(security_bytes)
     legacy = list(csv.DictReader(io.StringIO(legacy_bytes.decode("utf-8-sig"))))
@@ -71,7 +71,7 @@ def audit_price_renewal(
         raise ValueError("candidate exceeds completed-session cutoff")
     # Explicit bounds prevent the library's moving default history start from
     # dropping 2005; no weekday approximation or gap-filling is allowed.
-    calendar = xcals.get_calendar("XSHG", start=old[0]["time"], end=new[-1]["time"])
+    calendar = exchange_calendar("XSHG", start=old[0]["time"], end=new[-1]["time"])
 
     def session_audit(rows: list[dict]) -> dict[str, object]:
         expected = {s.date().isoformat() for s in calendar.sessions_in_range(

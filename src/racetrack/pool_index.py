@@ -71,8 +71,9 @@ def generate_pool_index_events(
         raise ValueError(f"Matrix contains zero candidate symbols for pool '{pool_id}'")
 
     weight_per_constituent = 1.0 / float(num_declared)
-    import exchange_calendars as xcals
-    calendar = xcals.get_calendar(matrix.calendar)
+    from src.research.market_session_clock import exchange_calendar
+
+    calendar = exchange_calendar(matrix.calendar)
     events: list[RebalanceEvent] = []
     prev_hash = "0" * 64
 

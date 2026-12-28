@@ -95,13 +95,6 @@ def _staleness(
         expected = completed_market_date(
             str(market), generated.date().isoformat(), now_utc=generated
         )
-        # Resolve holidays separately from the close-time cap. The calendar is
-        # a scheduling authority, not proof that a provider supplied that bar.
-        from datetime import timedelta
-
-        start = (generated.date() - timedelta(days=32)).isoformat()
-        completed = exchange_sessions(market, start, expected)
-        expected = completed[-1] if completed else None
     except (MarketSessionClockError, ValueError):
         expected = None
     try:

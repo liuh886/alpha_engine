@@ -391,9 +391,8 @@ def resolve_formal_provider_cutoff(
                 "effective_seed_cutoff": effective_seed,
                 "blocker": None,
             }
-        # The caller's seed is a weekday, not an exchange session. During a
-        # holiday it may contain no bars. Probe from the last sealed session
-        # and require providers to cover that boundary instead.
+        # Legacy callers may still pass a holiday seed. Require coverage back
+        # to the last sealed session when it predates the proposed seed.
         coverage_floor = min(seed, published)
 
     base["probe_start"] = coverage_floor

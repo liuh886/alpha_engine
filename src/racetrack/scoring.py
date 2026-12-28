@@ -409,14 +409,15 @@ def evaluate_first_season(
     evidence. No strategy is evaluated here. Old PointsRuleV1 output is unchanged.
     Complete calendar coverage is evidence for a later review, not settlement.
     """
-    import exchange_calendars as xcals
     import pandas as pd
+
+    from src.research.market_session_clock import exchange_calendar
 
     legacy = evaluate_race_season(runners, simulation_results, qqq_simulation,
         pool_simulation, season_id, pool_id, benchmark_symbol)
     if not legacy.dates or pool_runner_id not in runners:
         raise ValueError("First season requires its registered pool racer and dated evidence")
-    calendar = xcals.get_calendar(calendar_name)
+    calendar = exchange_calendar(calendar_name)
     dates = legacy.dates
     if parse_season_month(season_id) != dates[-1][:7]:
         raise ValueError("First season must identify the current natural calendar month")
