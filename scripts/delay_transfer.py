@@ -27,6 +27,7 @@ from src.research.research_protocol import protocol_sha256, validate_research_pr
 
 PIN = "b6460ae916e42004524361310781a2911ac36cbc063af751b15ecf91952296ee"
 VOLUME_PIN = "1e9fb2465fa42c2fd77a986db6115e4e1274c34bb30c97cb5f4e0da5a33d7511"
+CASH_PIN = "b81df9db500e813f8865d24fe9ac9d1784362d82f9edfa8d326903b8aee7e6ce"
 STATE_PIN = "961db06eaa6a77557243f83c20b935657c1d02194910562c294a512e342b27e0"
 PEER_PIN = "400ff45ab248a1c18546b48b1081d620b53a393a0be3807a462de248d54fb098"
 TIMING_PIN = "fc41a12b9f719f511c2d1910358bb4a2811e8644e03d3cf9eb51f826986c0b1c"
@@ -219,21 +220,34 @@ class ControlledForecast:
         timing = None
         conditional = self.column == "risk.state_residual_volatility"
         peer = self.column == "filing.peer_profitability"
-        if peer or self.column == "filing.earlier_yoy":
+        cash = self.column == "filing.annual_cash_backing"
+        if cash or peer or self.column == "filing.earlier_yoy":
             window = 81 if peer else 21
             history = closes.tail(window)
             v = volumes.tail(window)
             good = ((history > 0) & np.isfinite(history) & (v > 0) & np.isfinite(v)).all()
-            rows = {
-                s: filing_change(events.get(s, []), date.fromisoformat(d), timing=True)
-                for s in good.index[good]
-            }
+            if cash:
+                from scripts.annual_cash import annual_cash
+
+                annual = {
+                    s: annual_cash(events.get(s, {}), date.fromisoformat(d))
+                    for s in good.index[good]
+                }
+                audit["annual_exclusions"] = {s: r for s, (_, r) in annual.items() if r}
+                rows = {s: record for s, (record, _) in annual.items()}
+            else:
+                rows = {
+                    s: filing_change(events.get(s, []), date.fromisoformat(d), timing=True)
+                    for s in good.index[good]
+                }
             timing = pd.DataFrame.from_dict(
                 {s: r for s, r in rows.items() if r is not None},
                 orient="index",
-                columns=["assets", "prior", "earlier", "period", "profitability", "disclosed"],
+                columns=["assets", "cash", "roa"]
+                if cash
+                else ["assets", "prior", "earlier", "period", "profitability", "disclosed"],
             )
-            scores = timing.earlier.reindex(good.index[good])
+            scores = (timing.cash if cash else timing.earlier).reindex(good.index[good])
         elif conditional or self.column == "exposure.market_asymmetry60":
             history = closes.tail(61)
             exposure, good = market_asymmetry(history, volumes.tail(61), ref.close.tail(61))
@@ -284,7 +298,9 @@ class ControlledForecast:
             controls[str(horizon)] = (
                 history.loc[d, ids] / history.iloc[-horizon - 1].loc[ids] - 1
             ).rank(pct=True)
-        if timing is not None:
+        if cash:
+            controls["roa"] = timing.loc[ids, "roa"].rank(pct=True)
+        elif timing is not None:
             data = timing.loc[ids]
             controls = controls.join(
                 pd.get_dummies(data.period, prefix="period", drop_first=True, dtype=float)
@@ -399,7 +415,7 @@ class DelayForecast:
         return outputs
 
 
-def study(path, sample, protocol):
+def study(path, sample, protocol, *, cash_source=None):
     checked(sha256(path.read_bytes()).hexdigest() == sample["archive_sha256"], "Exchange changed")
     manifest = verify(path)
     market = sample["market"]
@@ -439,9 +455,21 @@ def study(path, sample, protocol):
         ).all(),
         "Invalid governed series",
     )
-    asset = market + "_events"
-    with load_asset(asset, spec["assets"][asset]) as src:
-        events = reports_from(src, market)
+    if protocol_sha256(protocol) == CASH_PIN:
+        checked(cash_source is not None and market == "us", "Missing cash extract")
+        docs = cash_source["documents"]
+        checked(
+            cash_source["mapping_sha256"] == sample["mapping_sha256"]
+            and set(docs) == set(spec["sectors"]) - {"SBGSY"}
+            and all(d["symbol"] == s for s, d in docs.items()),
+            "Cash identity",
+        )
+        events = {s: d["fields"] for s, d in docs.items()}
+    else:
+        checked(cash_source is None, "Unexpected extract")
+        asset = market + "_events"
+        with load_asset(asset, spec["assets"][asset]) as src:
+            events = reports_from(src, market)
     cfg = dict(
         protocol,
         sample=sample,
@@ -456,6 +484,7 @@ def study(path, sample, protocol):
         TIMING_PIN: ControlledForecast,
         PEER_PIN: ControlledForecast,
         STATE_PIN: ControlledForecast,
+        CASH_PIN: ControlledForecast,
     }
     predictor = predictor_class[protocol_sha256(protocol)](sample, cfg)
     panels, labels, mom, bench, ledger, diagnostics = screen(
@@ -521,9 +550,20 @@ def run_state(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
     _run(protocol, inputs, target, STATE_PIN)
 
 
-def _run(protocol, inputs, target, pin):
+def run_cash(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
+    checked(
+        set(inputs) == {"us", "cash"}
+        and protocol_sha256(validate_research_protocol(protocol)) == CASH_PIN,
+        "Protocol mismatch",
+    )
+    raw = inputs["cash"].read_bytes()
+    checked(sha256(raw).hexdigest() == protocol["sample"]["cash_sha256"], "Cash extract mismatch")
+    _run(protocol, {"us": inputs["us"]}, target, CASH_PIN, cash_source=json.loads(raw))
+
+
+def _run(protocol, inputs, target, pin, *, cash_source=None):
     frozen = validate_research_protocol(protocol)
-    keys = ("sample",) if pin in {TIMING_PIN, PEER_PIN} else ("sample", "replication")
+    keys = ("sample",) if pin in {TIMING_PIN, PEER_PIN, CASH_PIN} else ("sample", "replication")
     checked(
         protocol_sha256(frozen) == pin and set(inputs) == {frozen[k]["market"] for k in keys},
         "Protocol mismatch",
@@ -533,8 +573,10 @@ def _run(protocol, inputs, target, pin):
     for key in keys:
         sample = frozen[key]
         market = sample["market"]
-        results[market] = study(inputs[market], sample, frozen)
+        results[market] = study(inputs[market], sample, frozen, cash_source=cash_source)
         print("Study complete", market, flush=True)
+    if pin == CASH_PIN:
+        results["us"]["cash_sha256"] = frozen["sample"]["cash_sha256"]
     receipt = dict(
         study_id=frozen["protocol_id"],
         protocol_sha256=pin,

@@ -26,8 +26,10 @@ from scripts.delay_transfer import (
     TIMING_PIN,
     PEER_PIN,
     STATE_PIN,
+    CASH_PIN,
 )
 
+CASH_PROTOCOL = Path("configs/research_protocols/annual_cash_v1_20261228.json")
 STATE_PROTOCOL = Path("configs/research_protocols/volatility_state_v1_20261228.json")
 PEER_PROTOCOL = Path("configs/research_protocols/peer_profit_v1_20261228.json")
 TIMING_PROTOCOL = Path("configs/research_protocols/filing_timeliness_v1_20261228.json")
@@ -57,7 +59,12 @@ def runtime_modules() -> list[Path]:
             "research/research_protocol",
         )
     ]
-    modules += [WORKER, Path("scripts/volatility_transfer.py"), Path("scripts/delay_transfer.py")]
+    modules += [
+        WORKER,
+        Path("scripts/volatility_transfer.py"),
+        Path("scripts/delay_transfer.py"),
+        Path("scripts/annual_cash.py"),
+    ]
     return modules
 
 
@@ -74,6 +81,7 @@ def pinned_protocols() -> dict[str, dict]:
         ("timing", TIMING_PROTOCOL, TIMING_PIN),
         ("peer", PEER_PROTOCOL, PEER_PIN),
         ("state", STATE_PROTOCOL, STATE_PIN),
+        ("cash", CASH_PROTOCOL, CASH_PIN),
     ):
         cfg = validate_research_protocol(json.loads(path.read_bytes()))
         if protocol_sha256(cfg) != pin:
@@ -113,6 +121,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
             TIMING_PROTOCOL,
             PEER_PROTOCOL,
             STATE_PROTOCOL,
+            CASH_PROTOCOL,
             Path(__file__),
         ]
         if subprocess.check_output(["git", "status", "--porcelain", "--", *tracked]):
@@ -198,6 +207,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
         TIMING_PROTOCOL,
         PEER_PROTOCOL,
         STATE_PROTOCOL,
+        CASH_PROTOCOL,
         library,
         Path("scripts/prepare_residual_study.py"),
         *modules,

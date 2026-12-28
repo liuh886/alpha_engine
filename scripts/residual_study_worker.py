@@ -554,8 +554,13 @@ def run():
         "filing_timeliness",
         "peer_profit",
         "volatility_state",
+        "annual_cash",
     }:
-        if paired == "volatility_state":
+        if paired == "annual_cash":
+            from scripts.delay_transfer import run_cash as transfer
+
+            filename, result = "cash_protocol.json", "cash-results.json"
+        elif paired == "volatility_state":
             from scripts.delay_transfer import run_state as transfer
 
             filename, result = "state_protocol.json", "state-results.json"
@@ -587,9 +592,13 @@ def run():
         archives = {
             market: CONTENT / (market + ".zip")
             for market in (
-                ("us",) if paired in {"filing_timeliness", "peer_profit"} else ("us", "cn")
+                ("us",)
+                if paired in {"filing_timeliness", "peer_profit", "annual_cash"}
+                else ("us", "cn")
             )
         }
+        if paired == "annual_cash":
+            archives["cash"] = CONTENT / "cash.json"
         for market, path in archives.items():
             verify_archive(path, f"AE_{market.upper()}_SHA256")
         target = CONTENT / result
