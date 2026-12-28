@@ -19,8 +19,9 @@ from src.research.trial_registry import list_trial_attempts
 
 from scripts.residual_study_worker import PROTOCOL_PINS
 from scripts.volatility_transfer import PIN as RISK_PIN
-from scripts.delay_transfer import PIN as DELAY_PIN, VOLUME_PIN, ASYMMETRY_PIN
+from scripts.delay_transfer import PIN as DELAY_PIN, VOLUME_PIN, ASYMMETRY_PIN, TIMING_PIN
 
+TIMING_PROTOCOL = Path("configs/research_protocols/filing_timeliness_v1_20261228.json")
 ASYMMETRY_PROTOCOL = Path("configs/research_protocols/market_asymmetry_v1_20261228.json")
 VOLUME_PROTOCOL = Path("configs/research_protocols/volume_surprise_v1_20261228.json")
 DELAY_PROTOCOL = Path("configs/research_protocols/cross_sectional_delay_v1_20261228.json")
@@ -65,7 +66,10 @@ def pinned_protocols() -> dict[str, dict]:
     asymmetry = validate_research_protocol(json.loads(ASYMMETRY_PROTOCOL.read_bytes()))
     if protocol_sha256(asymmetry) != ASYMMETRY_PIN:
         raise ValueError("Asymmetry protocol mismatch")
-    return dict(risk=risk, delay=delay, volume=volume, asymmetry=asymmetry)
+    timing = validate_research_protocol(json.loads(TIMING_PROTOCOL.read_bytes()))
+    if protocol_sha256(timing) != TIMING_PIN:
+        raise ValueError("Unexpected timing protocol")
+    return dict(timing=timing, risk=risk, delay=delay, volume=volume, asymmetry=asymmetry)
 
 
 def pack_runtime(destination: Path) -> Path:
@@ -96,6 +100,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
             RISK_PROTOCOL,
             VOLUME_PROTOCOL,
             ASYMMETRY_PROTOCOL,
+            TIMING_PROTOCOL,
             Path(__file__),
         ]
         if subprocess.check_output(["git", "status", "--porcelain", "--", *tracked]):
@@ -178,6 +183,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
         DELAY_PROTOCOL,
         VOLUME_PROTOCOL,
         ASYMMETRY_PROTOCOL,
+        TIMING_PROTOCOL,
         library,
         Path("scripts/prepare_residual_study.py"),
         *modules,

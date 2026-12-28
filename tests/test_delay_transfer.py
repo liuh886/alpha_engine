@@ -148,6 +148,7 @@ def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
             "delay_protocol.json",
             "volume_protocol.json",
             "asymmetry_protocol.json",
+            "timing_protocol.json",
         }
         assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
         assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
@@ -259,3 +260,22 @@ def test_asymmetry_protocol_cannot_substitute_market_or_direction(tmp_path):
             dt.run_asymmetry(
                 dict(cfg, **{field: value}), dict(us=None, cn=None), tmp_path / "wrong"
             )
+
+
+def test_timing_refuses_extra_market_and_records_missing_pairs(tmp_path):
+    from scripts.prepare_residual_study import TIMING_PROTOCOL
+
+    cfg = validate_research_protocol(json.loads(TIMING_PROTOCOL.read_bytes()))
+    assert protocol_sha256(cfg) == dt.TIMING_PIN
+    assert cfg["sample"] == frozen()["sample"]
+    assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 117
+    with pytest.raises(ValueError, match="Protocol mismatch"):
+        dt.run_timing(cfg, dict(us=None, cn=None), tmp_path / "wrong")
+    predictor = dt.ControlledForecast(cfg["sample"], cfg)
+    dates = pd.date_range("2024-01-01", periods=21).strftime("%Y-%m-%d")
+    closes = pd.DataFrame({"a": [1] * 21, "b": [0] + [1] * 20}, index=dates)
+    audit = dict(entry="2024-01-22", exit="2024-02-01")
+    assert predictor(audit, closes, None, closes, None, None, {}) is None
+    assert audit["blocked"] == "coverage"
+    assert audit["missing"]["statement"] == ["a"]
+    assert audit["missing"]["history"] == ["b"]
