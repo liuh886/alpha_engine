@@ -108,6 +108,11 @@ def test_original_filing_same_period_comparison_and_no_restatement():
     prior = generate(2025, 1, 4, 10)
     now = generate(2026, 4, 10, 20)
     after = date(2026, 5, 2)
+    late = [*prior[:-1], dict(prior[-1], available_at="2025-05-05T18:00:00Z")]
+    assert filing_change([*late, *now], after, timing=True) == dict(
+        assets=20, earlier=4, prior=35, period="Q1", profitability=0.4
+    )
+    assert filing_change([*late, *now], date(2026, 5, 1), timing=True) is None
     assert filing_change([*prior, *now], after) == pytest.approx((20, 0.4, 0.1, -np.log(2)))
     assert filing_change([*prior, *now], date(2026, 5, 1)) is None
     assert filing_change([*prior, *now[:-1]], after) is None

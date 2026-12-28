@@ -96,7 +96,7 @@ def reports_from(z, market):
     return grouped
 
 
-def filing_change(events, day):
+def filing_change(events, day, *, timing=False):
     """Compare original US statements, excluding look-ahead restatements."""
     fields = {"total_assets", "net_income", "stockholders_equity"}
     known = [r for r in events if r["available_at"][:10] < day.isoformat()]
@@ -155,6 +155,20 @@ def filing_change(events, day):
             (assets, values["net_income"] / assets, values["stockholders_equity"] / assets)
         )
     (a, profit, equity), (a0, profit0, equity0) = statements
+    if timing:
+
+        def lag(key):
+            available = max(date.fromisoformat(r["available_at"][:10]) for r in docs[key])
+            return (available - date.fromisoformat(key[0])).days
+
+        prior = lag(before[0])
+        return dict(
+            assets=a,
+            earlier=prior - lag(doc),
+            prior=prior,
+            period=doc[2],
+            profitability=(4 if doc[1] == "10-Q" else 1) * (profit - profit0),
+        )
     return a, (4 if doc[1] == "10-Q" else 1) * (profit - profit0), equity - equity0, -np.log(a / a0)
 
 
@@ -525,8 +539,18 @@ def run():
     from src.research.cloud_exchange import verify
 
     paired = os.environ.get("AE_STUDY")
-    if paired in {"volatility_transfer", "delay_transfer", "volume_surprise", "market_asymmetry"}:
-        if paired == "market_asymmetry":
+    if paired in {
+        "volatility_transfer",
+        "delay_transfer",
+        "volume_surprise",
+        "market_asymmetry",
+        "filing_timeliness",
+    }:
+        if paired == "filing_timeliness":
+            from scripts.delay_transfer import run_timing as transfer
+
+            filename, result = "timing_protocol.json", "timing-results.json"
+        elif paired == "market_asymmetry":
             from scripts.delay_transfer import run_asymmetry as transfer
 
             filename, result = "asymmetry_protocol.json", "asymmetry-results.json"
@@ -543,7 +567,10 @@ def run():
 
             filename, result = "risk_protocol.json", "volatility.json"
 
-        archives = {market: CONTENT / (market + ".zip") for market in ("us", "cn")}
+        archives = {
+            market: CONTENT / (market + ".zip")
+            for market in (("us",) if paired == "filing_timeliness" else ("us", "cn"))
+        }
         for market, path in archives.items():
             verify_archive(path, f"AE_{market.upper()}_SHA256")
         target = CONTENT / result

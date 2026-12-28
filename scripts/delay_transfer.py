@@ -27,6 +27,7 @@ from src.research.research_protocol import protocol_sha256, validate_research_pr
 
 PIN = "b6460ae916e42004524361310781a2911ac36cbc063af751b15ecf91952296ee"
 VOLUME_PIN = "1e9fb2465fa42c2fd77a986db6115e4e1274c34bb30c97cb5f4e0da5a33d7511"
+TIMING_PIN = "fc41a12b9f719f511c2d1910358bb4a2811e8644e03d3cf9eb51f826986c0b1c"
 ASYMMETRY_PIN = "0cabec7af71a32d465222c50152fcf48faee42d2d37437bf00b2fc5034d23273"
 TEST_START = "2023-01-01"
 
@@ -160,7 +161,22 @@ class ControlledForecast:
             audit["blocked"] = "warmup"
             return None
         exposure = None
-        if self.column == "exposure.market_asymmetry60":
+        timing = None
+        if self.column == "filing.earlier_yoy":
+            history = closes.tail(21)
+            v = volumes.tail(21)
+            good = ((history > 0) & np.isfinite(history) & (v > 0) & np.isfinite(v)).all()
+            rows = {
+                s: filing_change(events.get(s, []), date.fromisoformat(d), timing=True)
+                for s in good.index[good]
+            }
+            timing = pd.DataFrame.from_dict(
+                {s: r for s, r in rows.items() if r is not None},
+                orient="index",
+                columns=["assets", "prior", "earlier", "period", "profitability"],
+            )
+            scores = timing.earlier.reindex(good.index[good])
+        elif self.column == "exposure.market_asymmetry60":
             history = closes.tail(61)
             exposure, good = market_asymmetry(history, volumes.tail(61), ref.close.tail(61))
             if exposure is None:
@@ -173,12 +189,16 @@ class ControlledForecast:
             checked(self.column == "volume.return_surprise_corr20", "Unexpected controlled factor")
             history = closes.tail(40)
             scores, good = volume_surprise(history, volumes.tail(40))
-        assets = pd.Series(
-            {
-                s: book_size(events.get(s, []), date.fromisoformat(d), self.sample["market"])
-                for s in scores.index
-            },
-            dtype=float,
+        assets = (
+            timing.assets.astype(float)
+            if timing is not None
+            else pd.Series(
+                {
+                    s: book_size(events.get(s, []), date.fromisoformat(d), self.sample["market"])
+                    for s in scores.index
+                },
+                dtype=float,
+            )
         )
         size = assets[np.isfinite(assets) & (assets > 0)]
         ids = size.index
@@ -199,6 +219,13 @@ class ControlledForecast:
             controls[str(horizon)] = (
                 history.loc[d, ids] / history.iloc[-horizon - 1].loc[ids] - 1
             ).rank(pct=True)
+        if timing is not None:
+            data = timing.loc[ids]
+            controls = controls.join(
+                pd.get_dummies(data.period, prefix="period", drop_first=True, dtype=float)
+            )
+            for field in ("prior", "profitability"):
+                controls[field] = data[field].rank(pct=True)
         if exposure is not None:
             x = exposure.loc[ids]
             controls["linear_beta"] = x.beta.rank(pct=True)
@@ -359,6 +386,7 @@ def study(path, sample, protocol):
         PIN: DelayForecast,
         VOLUME_PIN: ControlledForecast,
         ASYMMETRY_PIN: ControlledForecast,
+        TIMING_PIN: ControlledForecast,
     }
     predictor = predictor_class[protocol_sha256(protocol)](sample, cfg)
     panels, labels, mom, bench, ledger, diagnostics = screen(
@@ -405,12 +433,20 @@ def run_asymmetry(protocol: dict, inputs: dict[str, Path], target: Path) -> None
     _run(protocol, inputs, target, ASYMMETRY_PIN)
 
 
+def run_timing(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
+    _run(protocol, inputs, target, TIMING_PIN)
+
+
 def _run(protocol, inputs, target, pin):
     frozen = validate_research_protocol(protocol)
-    checked(protocol_sha256(frozen) == pin and set(inputs) == {"us", "cn"}, "Protocol mismatch")
+    keys = ("sample",) if pin == TIMING_PIN else ("sample", "replication")
+    checked(
+        protocol_sha256(frozen) == pin and set(inputs) == {frozen[k]["market"] for k in keys},
+        "Protocol mismatch",
+    )
     checked(not target.exists(), "Verify the existing result first")
     results = {}
-    for key in ("sample", "replication"):
+    for key in keys:
         sample = frozen[key]
         market = sample["market"]
         results[market] = study(inputs[market], sample, frozen)
