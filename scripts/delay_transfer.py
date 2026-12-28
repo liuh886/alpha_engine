@@ -27,6 +27,7 @@ from src.research.research_protocol import protocol_sha256, validate_research_pr
 
 PIN = "b6460ae916e42004524361310781a2911ac36cbc063af751b15ecf91952296ee"
 VOLUME_PIN = "1e9fb2465fa42c2fd77a986db6115e4e1274c34bb30c97cb5f4e0da5a33d7511"
+ASYMMETRY_PIN = "0cabec7af71a32d465222c50152fcf48faee42d2d37437bf00b2fc5034d23273"
 TEST_START = "2023-01-01"
 
 
@@ -119,7 +120,34 @@ def volume_surprise(history, volume):
     return scores[np.isfinite(scores)], good
 
 
-class VolumeForecast:
+def market_asymmetry(history, volume, benchmark):
+    """Fit a continuous two-slope response on the signal-time window only."""
+    checked(
+        len(history) == 61
+        and history.index.equals(volume.index)
+        and history.columns.equals(volume.columns)
+        and history.index.equals(benchmark.index)
+        and history.index.is_unique
+        and history.index.is_monotonic_increasing,
+        "Misaligned asymmetry window",
+    )
+    checked((np.isfinite(benchmark) & (benchmark > 0)).all(), "Invalid benchmark")
+    good = ((history > 0) & np.isfinite(history) & (volume > 0) & np.isfinite(volume)).all()
+    m = benchmark.pct_change(fill_method=None).iloc[1:].to_numpy()
+    if min((m > 0).sum(), (m < 0).sum()) < 10:
+        return None, good
+    x = np.column_stack((np.ones(len(m)), m, np.abs(m)))
+    if np.linalg.matrix_rank(x) != 3:
+        return None, good
+    r = history.loc[:, good].pct_change(fill_method=None).iloc[1:]
+    vol = r.std(ddof=0)
+    ids = vol.index[vol > 1e-12]
+    coef = np.linalg.lstsq(x, r.loc[:, ids].to_numpy(), rcond=None)[0]
+    frame = pd.DataFrame(dict(beta=coef[1], gamma=coef[2], vol=vol.loc[ids]), index=ids)
+    return frame.loc[np.isfinite(frame).all(axis=1)], good
+
+
+class ControlledForecast:
     def __init__(self, sample, cfg):
         self.sample = sample
         self.column = cfg["primary_model"]
@@ -131,8 +159,20 @@ class VolumeForecast:
         if d < TEST_START:
             audit["blocked"] = "warmup"
             return None
-        history = closes.tail(40)
-        scores, good = volume_surprise(history, volumes.tail(40))
+        exposure = None
+        if self.column == "exposure.market_asymmetry60":
+            history = closes.tail(61)
+            exposure, good = market_asymmetry(history, volumes.tail(61), ref.close.tail(61))
+            if exposure is None:
+                audit.update(
+                    blocked="benchmark_support", missing={"history": good.index[~good].tolist()}
+                )
+                return None
+            scores = exposure.gamma
+        else:
+            checked(self.column == "volume.return_surprise_corr20", "Unexpected controlled factor")
+            history = closes.tail(40)
+            scores, good = volume_surprise(history, volumes.tail(40))
         assets = pd.Series(
             {
                 s: book_size(events.get(s, []), date.fromisoformat(d), self.sample["market"])
@@ -159,6 +199,14 @@ class VolumeForecast:
             controls[str(horizon)] = (
                 history.loc[d, ids] / history.iloc[-horizon - 1].loc[ids] - 1
             ).rank(pct=True)
+        if exposure is not None:
+            x = exposure.loc[ids]
+            controls["linear_beta"] = x.beta.rank(pct=True)
+            controls["volatility"] = x.vol.rank(pct=True)
+            audit.update(
+                median_up_slope=float((x.beta + x.gamma).median()),
+                median_down_slope=float((x.beta - x.gamma).median()),
+            )
         frame = scores.loc[ids].to_frame(self.column)
         lo, hi = self.caps
         clipped = frame.clip(frame.quantile(lo), frame.quantile(hi), axis=1)
@@ -307,9 +355,12 @@ def study(path, sample, protocol):
         eligibility={"minimum_symbols": sample["minimum_symbols"]},
     )
     spec["protocol"] = cfg
-    predictor = (VolumeForecast if protocol_sha256(protocol) == VOLUME_PIN else DelayForecast)(
-        sample, cfg
-    )
+    predictor_class = {
+        PIN: DelayForecast,
+        VOLUME_PIN: ControlledForecast,
+        ASYMMETRY_PIN: ControlledForecast,
+    }
+    predictor = predictor_class[protocol_sha256(protocol)](sample, cfg)
     panels, labels, mom, bench, ledger, diagnostics = screen(
         spec, price, ref, events, None, forecaster=predictor
     )
@@ -348,6 +399,10 @@ def run(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
 
 def run_volume(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
     _run(protocol, inputs, target, VOLUME_PIN)
+
+
+def run_asymmetry(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
+    _run(protocol, inputs, target, ASYMMETRY_PIN)
 
 
 def _run(protocol, inputs, target, pin):
