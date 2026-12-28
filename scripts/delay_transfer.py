@@ -27,6 +27,7 @@ from src.research.research_protocol import protocol_sha256, validate_research_pr
 
 PIN = "b6460ae916e42004524361310781a2911ac36cbc063af751b15ecf91952296ee"
 VOLUME_PIN = "1e9fb2465fa42c2fd77a986db6115e4e1274c34bb30c97cb5f4e0da5a33d7511"
+PEER_PIN = "400ff45ab248a1c18546b48b1081d620b53a393a0be3807a462de248d54fb098"
 TIMING_PIN = "fc41a12b9f719f511c2d1910358bb4a2811e8644e03d3cf9eb51f826986c0b1c"
 ASYMMETRY_PIN = "0cabec7af71a32d465222c50152fcf48faee42d2d37437bf00b2fc5034d23273"
 TEST_START = "2023-01-01"
@@ -148,6 +149,39 @@ def market_asymmetry(history, volume, benchmark):
     return frame.loc[np.isfinite(frame).all(axis=1)], good
 
 
+def peer_profit(history, benchmark, filings):
+    """Estimate links before the disclosure window. Never count self as a sender."""
+    checked(
+        len(history) == 81
+        and history.index.equals(benchmark.index)
+        and history.index.is_monotonic_increasing
+        and history.index.is_unique,
+        "Invalid peer clock",
+    )
+    pre = history.iloc[:61]
+    market = benchmark.iloc[:61].pct_change(fill_method=None).iloc[1:].to_numpy()
+    design = np.column_stack([np.ones(60), market])
+    checked(np.linalg.matrix_rank(design) == 2, "Degenerate market")
+    returns = pre.pct_change(fill_method=None).iloc[1:].to_numpy()
+    errors = returns - design @ np.linalg.lstsq(design, returns, rcond=None)[0]
+    valid = errors.std(axis=0) > 1e-12
+    ids = history.columns[valid]
+    residual = pd.DataFrame(errors[:, valid], columns=ids)
+    data = filings.loc[ids]
+    recent = (data.disclosed > history.index[-21]) & (data.disclosed < history.index[-1])
+    weights = residual.corr().clip(lower=0)
+    weights = weights.mask(np.eye(len(ids), dtype=bool), 0.0).loc[:, recent]
+    counts = (weights > 0).sum(axis=1)
+    scores = (weights @ data.loc[recent, "profitability"].astype(float)) / weights.sum(
+        axis=1
+    ).where(counts >= 2)
+    return scores.dropna(), dict(
+        senders=data.index[recent].tolist(),
+        insufficient_peers=ids[counts < 2].tolist(),
+        constant_residual=history.columns[~valid].tolist(),
+    )
+
+
 class ControlledForecast:
     def __init__(self, sample, cfg):
         self.sample = sample
@@ -162,9 +196,11 @@ class ControlledForecast:
             return None
         exposure = None
         timing = None
-        if self.column == "filing.earlier_yoy":
-            history = closes.tail(21)
-            v = volumes.tail(21)
+        peer = self.column == "filing.peer_profitability"
+        if peer or self.column == "filing.earlier_yoy":
+            window = 81 if peer else 21
+            history = closes.tail(window)
+            v = volumes.tail(window)
             good = ((history > 0) & np.isfinite(history) & (v > 0) & np.isfinite(v)).all()
             rows = {
                 s: filing_change(events.get(s, []), date.fromisoformat(d), timing=True)
@@ -173,7 +209,7 @@ class ControlledForecast:
             timing = pd.DataFrame.from_dict(
                 {s: r for s, r in rows.items() if r is not None},
                 orient="index",
-                columns=["assets", "prior", "earlier", "period", "profitability"],
+                columns=["assets", "prior", "earlier", "period", "profitability", "disclosed"],
             )
             scores = timing.earlier.reindex(good.index[good])
         elif self.column == "exposure.market_asymmetry60":
@@ -210,6 +246,11 @@ class ControlledForecast:
                 "statement": scores.index.difference(ids).tolist(),
             },
         )
+        if peer and len(ids):
+            scores, audit["network"] = peer_profit(history.loc[:, ids], ref.close.tail(81), timing)
+            ids = scores.index
+            size = size.loc[ids]
+            audit["n"] = len(ids)
         if len(ids) < self.sample["minimum_symbols"]:
             audit["blocked"] = "coverage"
             return None
@@ -387,6 +428,7 @@ def study(path, sample, protocol):
         VOLUME_PIN: ControlledForecast,
         ASYMMETRY_PIN: ControlledForecast,
         TIMING_PIN: ControlledForecast,
+        PEER_PIN: ControlledForecast,
     }
     predictor = predictor_class[protocol_sha256(protocol)](sample, cfg)
     panels, labels, mom, bench, ledger, diagnostics = screen(
@@ -437,9 +479,13 @@ def run_timing(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
     _run(protocol, inputs, target, TIMING_PIN)
 
 
+def run_peer(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
+    _run(protocol, inputs, target, PEER_PIN)
+
+
 def _run(protocol, inputs, target, pin):
     frozen = validate_research_protocol(protocol)
-    keys = ("sample",) if pin == TIMING_PIN else ("sample", "replication")
+    keys = ("sample",) if pin in {TIMING_PIN, PEER_PIN} else ("sample", "replication")
     checked(
         protocol_sha256(frozen) == pin and set(inputs) == {frozen[k]["market"] for k in keys},
         "Protocol mismatch",

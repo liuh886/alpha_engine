@@ -19,8 +19,9 @@ from src.research.trial_registry import list_trial_attempts
 
 from scripts.residual_study_worker import PROTOCOL_PINS
 from scripts.volatility_transfer import PIN as RISK_PIN
-from scripts.delay_transfer import PIN as DELAY_PIN, VOLUME_PIN, ASYMMETRY_PIN, TIMING_PIN
+from scripts.delay_transfer import PIN as DELAY_PIN, VOLUME_PIN, ASYMMETRY_PIN, TIMING_PIN, PEER_PIN
 
+PEER_PROTOCOL = Path("configs/research_protocols/peer_profit_v1_20261228.json")
 TIMING_PROTOCOL = Path("configs/research_protocols/filing_timeliness_v1_20261228.json")
 ASYMMETRY_PROTOCOL = Path("configs/research_protocols/market_asymmetry_v1_20261228.json")
 VOLUME_PROTOCOL = Path("configs/research_protocols/volume_surprise_v1_20261228.json")
@@ -57,19 +58,19 @@ def pinned_protocols() -> dict[str, dict]:
     library = Path(risk["library"])
     if protocol_sha256(risk) != RISK_PIN or digest(library) != risk["library_sha256"]:
         raise ValueError("Risk protocol or factor library mismatch")
-    delay = validate_research_protocol(json.loads(DELAY_PROTOCOL.read_bytes()))
-    if protocol_sha256(delay) != DELAY_PIN:
-        raise ValueError("Delay protocol mismatch")
-    volume = validate_research_protocol(json.loads(VOLUME_PROTOCOL.read_bytes()))
-    if protocol_sha256(volume) != VOLUME_PIN:
-        raise ValueError("Volume protocol mismatch")
-    asymmetry = validate_research_protocol(json.loads(ASYMMETRY_PROTOCOL.read_bytes()))
-    if protocol_sha256(asymmetry) != ASYMMETRY_PIN:
-        raise ValueError("Asymmetry protocol mismatch")
-    timing = validate_research_protocol(json.loads(TIMING_PROTOCOL.read_bytes()))
-    if protocol_sha256(timing) != TIMING_PIN:
-        raise ValueError("Unexpected timing protocol")
-    return dict(timing=timing, risk=risk, delay=delay, volume=volume, asymmetry=asymmetry)
+    protocols = {"risk": risk}
+    for name, path, pin in (
+        ("delay", DELAY_PROTOCOL, DELAY_PIN),
+        ("volume", VOLUME_PROTOCOL, VOLUME_PIN),
+        ("asymmetry", ASYMMETRY_PROTOCOL, ASYMMETRY_PIN),
+        ("timing", TIMING_PROTOCOL, TIMING_PIN),
+        ("peer", PEER_PROTOCOL, PEER_PIN),
+    ):
+        cfg = validate_research_protocol(json.loads(path.read_bytes()))
+        if protocol_sha256(cfg) != pin:
+            raise ValueError(f"{name.title()} protocol mismatch")
+        protocols[name] = cfg
+    return protocols
 
 
 def pack_runtime(destination: Path) -> Path:
@@ -101,6 +102,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
             VOLUME_PROTOCOL,
             ASYMMETRY_PROTOCOL,
             TIMING_PROTOCOL,
+            PEER_PROTOCOL,
             Path(__file__),
         ]
         if subprocess.check_output(["git", "status", "--porcelain", "--", *tracked]):
@@ -184,6 +186,7 @@ def prepare(destination: Path, protocol_id: str) -> None:
         VOLUME_PROTOCOL,
         ASYMMETRY_PROTOCOL,
         TIMING_PROTOCOL,
+        PEER_PROTOCOL,
         library,
         Path("scripts/prepare_residual_study.py"),
         *modules,
