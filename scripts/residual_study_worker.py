@@ -586,6 +586,7 @@ def paired_studies():
         "volatility_state": PairedStudy(
             "state", "volatility_state_v1_20261228", dt.STATE_PIN, dt.run_state
         ),
+        "joint_cash": PairedStudy("joint", "joint_cash_v1_20261229", dt.JOINT_PIN, dt.run_joint),
         "annual_cash": PairedStudy("cash", "annual_cash_v1_20261228", dt.CASH_PIN, dt.run_cash),
     }
 

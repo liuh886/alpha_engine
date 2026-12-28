@@ -27,6 +27,7 @@ from src.research.research_protocol import protocol_sha256, validate_research_pr
 
 PIN = "b6460ae916e42004524361310781a2911ac36cbc063af751b15ecf91952296ee"
 VOLUME_PIN = "1e9fb2465fa42c2fd77a986db6115e4e1274c34bb30c97cb5f4e0da5a33d7511"
+JOINT_PIN = "5003d38219d5e6a3fce8e513c354e90e4c2da929aed56849400ad8a19596596d"
 CASH_PIN = "b81df9db500e813f8865d24fe9ac9d1784362d82f9edfa8d326903b8aee7e6ce"
 STATE_PIN = "961db06eaa6a77557243f83c20b935657c1d02194910562c294a512e342b27e0"
 PEER_PIN = "400ff45ab248a1c18546b48b1081d620b53a393a0be3807a462de248d54fb098"
@@ -60,10 +61,10 @@ def contributions(own, market, peer):
 class ExpandingRidge:
     """Hold features pending until their exit open is strictly behind the decision."""
 
-    def __init__(self):
+    def __init__(self, width=3):
         self.pending = {}
-        self.xx = np.eye(3)
-        self.xy = np.zeros(3)
+        self.xx = np.eye(width)
+        self.xy = np.zeros(width)
         self.n = 0
         self.last_exit = None
         self.excluded = {}
@@ -227,14 +228,9 @@ class ControlledForecast:
             v = volumes.tail(window)
             good = ((history > 0) & np.isfinite(history) & (v > 0) & np.isfinite(v)).all()
             if cash:
-                from scripts.annual_cash import annual_cash
+                from scripts.annual_cash import annual_records
 
-                annual = {
-                    s: annual_cash(events.get(s, {}), date.fromisoformat(d))
-                    for s in good.index[good]
-                }
-                audit["annual_exclusions"] = {s: r for s, (_, r) in annual.items() if r}
-                rows = {s: record for s, (record, _) in annual.items()}
+                rows = annual_records(events, good.index[good], date.fromisoformat(d), audit)
             else:
                 rows = {
                     s: filing_change(events.get(s, []), date.fromisoformat(d), timing=True)
@@ -318,18 +314,91 @@ class ControlledForecast:
                 median_down_slope=float((x.beta - x.gamma).median()),
             )
         frame = scores.loc[ids].to_frame(self.column)
-        lo, hi = self.caps
-        clipped = frame.clip(frame.quantile(lo), frame.quantile(hi), axis=1)
-        try:
-            return [
-                pd.DataFrame(neutral_components(f, controls), index=ids, columns=[self.column])
-                for f in (frame, clipped)
-            ]
-        except ValueError as exc:
-            if str(exc) != "Degenerate residual factor":
-                raise
-            audit["blocked"] = "degenerate"
+        panels = neutral_panels(frame, controls, self.caps, audit)
+        if panels is None:
             return None
+        return [pd.DataFrame(panel, index=ids, columns=[self.column]) for panel in panels]
+
+
+class JointForecast:
+    """Score both predeclared arms with a common set of matured labels."""
+
+    def __init__(self, sample, cfg):
+        self.sample = sample
+        self.columns = cfg["candidate_factors"]
+        self.caps = cfg["statistics"]["cap_outliers"]
+        self.models = [ExpandingRidge(width) for width in (3, 7, 3, 7)]
+
+    def __call__(self, audit, closes, opens, volumes, ref, sectors, events):
+        from scripts.annual_cash import annual_records, joint_features
+
+        d = closes.index[-1]
+        checked(d == opens.index[-1] and d < audit["entry"] < audit["exit"], "Invalid joint clock")
+        for ridge in self.models:
+            ridge.mature(opens)
+        base = self.models[0]
+        checked(
+            all(
+                (m.n, m.last_exit, m.excluded) == (base.n, base.last_exit, base.excluded)
+                for m in self.models
+            ),
+            "Nonmatching training dates",
+        )
+        checked(base.last_exit is None or base.last_exit < d, "Immature training label")
+        audit.update(training_windows=base.n, train_through=base.last_exit)
+        h, v = closes.tail(21), volumes.tail(21)
+        checked(h.index.equals(v.index) and h.columns.equals(v.columns), "Misaligned market inputs")
+        good = ((h > 0) & np.isfinite(h) & (v > 0) & np.isfinite(v)).all()
+        records = annual_records(events, good.index[good], date.fromisoformat(d), audit)
+        statements = pd.DataFrame.from_dict(
+            records, orient="index", columns=["assets", "roa", "cash"]
+        )
+        ids = statements.index
+        audit.update(
+            n=len(ids),
+            missing=dict(
+                history=good.index[~good].tolist(), statement=list(audit["annual_exclusions"])
+            ),
+        )
+        if len(ids) < self.sample["minimum_symbols"]:
+            audit["blocked"] = "coverage"
+            return None
+        raw = joint_features(h.loc[:, ids], statements)
+        controls = pd.get_dummies(sectors.loc[ids], dtype=float)
+        controls["book_size"] = np.log(statements.assets).rank(pct=True)
+        panels = neutral_panels(raw, controls, self.caps, audit)
+        if panels is None:
+            return None
+        inputs = [arr for panel in panels for arr in (panel[:, :3], panel)]
+        for model, x in zip(self.models, inputs, strict=True):
+            model.queue(audit["entry"], audit["exit"], ids, x)
+        if d < TEST_START or base.n < 20:
+            audit["blocked"] = "warmup"
+            return None
+        predicted = []
+        for model, x in zip(self.models, inputs, strict=True):
+            signal, weights = model.predict(x)
+            if signal.std() <= 1e-10:
+                audit["blocked"] = "constant_prediction"
+                return None
+            predicted.append(signal)
+            audit.setdefault("weights", []).append(weights.tolist())
+        return [
+            pd.DataFrame(np.column_stack(predicted[k : k + 2]), index=ids, columns=self.columns)
+            for k in (0, 2)
+        ]
+
+
+def neutral_panels(frame, controls, caps, audit):
+    lo, hi = caps
+    clipped = frame.clip(frame.quantile(lo), frame.quantile(hi), axis=1)
+    try:
+        return [neutral_components(f, controls) for f in (frame, clipped)]
+    except ValueError as exc:
+        if str(exc) != "Degenerate residual factor":
+            raise
+        audit["blocked"] = "degenerate"
+        return None
 
 
 class DelayForecast:
@@ -387,14 +456,8 @@ class DelayForecast:
             returns = history.loc[d, ids] / history.iloc[-horizon - 1].loc[ids] - 1
             controls[str(horizon)] = returns.rank(pct=True)
         frame = features.loc[ids]
-        lo, hi = self.caps
-        clipped = frame.clip(frame.quantile(lo), frame.quantile(hi), axis=1)
-        try:
-            panels = [neutral_components(f, controls) for f in (frame, clipped)]
-        except ValueError as exc:
-            if str(exc) != "Degenerate residual factor":
-                raise
-            audit["blocked"] = "degenerate"
+        panels = neutral_panels(frame, controls, self.caps, audit)
+        if panels is None:
             return None
         for ridge, x in zip(self.models, panels):
             ridge.queue(audit["entry"], audit["exit"], ids, x)
@@ -455,7 +518,7 @@ def study(path, sample, protocol, *, cash_source=None):
         ).all(),
         "Invalid governed series",
     )
-    if protocol_sha256(protocol) == CASH_PIN:
+    if protocol_sha256(protocol) in {CASH_PIN, JOINT_PIN}:
         checked(cash_source is not None and market == "us", "Missing cash extract")
         docs = cash_source["documents"]
         checked(
@@ -485,6 +548,7 @@ def study(path, sample, protocol, *, cash_source=None):
         PEER_PIN: ControlledForecast,
         STATE_PIN: ControlledForecast,
         CASH_PIN: ControlledForecast,
+        JOINT_PIN: JointForecast,
     }
     predictor = predictor_class[protocol_sha256(protocol)](sample, cfg)
     panels, labels, mom, bench, ledger, diagnostics = screen(
@@ -493,12 +557,19 @@ def study(path, sample, protocol, *, cash_source=None):
     checked(min(labels) >= TEST_START, "In-sample leakage")
     scheduled = sum(d >= TEST_START for d in ledger)
     coverage = len(labels) / scheduled
-    is_state = protocol_sha256(protocol) == STATE_PIN
-    reports, family = evaluate(
-        spec, panels, labels, mom, bench, diagnostics, reserved=1 if is_state else 0
-    )
+    pin = protocol_sha256(protocol)
+    reserved = {STATE_PIN: 1, JOINT_PIN: 2}.get(pin, 0)
+    reports, family = evaluate(spec, panels, labels, mom, bench, diagnostics, reserved=reserved)
+    if pin == JOINT_PIN:
+        from scripts.annual_cash import paired_increment
+
+        paired, checks = paired_increment(diagnostics, cfg)
+        reports[paired["control"]]["checks"]["eligible_for_selection"] = False
+        challenger = reports[cfg["primary_model"]]
+        challenger["paired"] = paired
+        challenger["checks"].update(checks)
     for key, result in reports.items():
-        if is_state:
+        if pin == STATE_PIN:
             result["states"], result["checks"]["state_consistency"] = state_summary(
                 ledger, diagnostics[key]
             )
@@ -516,7 +587,7 @@ def study(path, sample, protocol, *, cash_source=None):
         scheduled=scheduled,
         complete=len(labels),
         training_exclusions=predictor.models[0].excluded
-        if isinstance(predictor, DelayForecast)
+        if isinstance(predictor, (DelayForecast, JointForecast))
         else {},
         ledger=ledger,
         family=family,
@@ -551,31 +622,34 @@ def run_state(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
 
 
 def run_cash(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
-    checked(
-        set(inputs) == {"us", "cash"}
-        and protocol_sha256(validate_research_protocol(protocol)) == CASH_PIN,
-        "Protocol mismatch",
-    )
-    raw = inputs["cash"].read_bytes()
-    checked(sha256(raw).hexdigest() == protocol["sample"]["cash_sha256"], "Cash extract mismatch")
-    _run(protocol, {"us": inputs["us"]}, target, CASH_PIN, cash_source=json.loads(raw))
+    _run(protocol, inputs, target, CASH_PIN)
 
 
-def _run(protocol, inputs, target, pin, *, cash_source=None):
+def run_joint(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
+    _run(protocol, inputs, target, JOINT_PIN)
+
+
+def _run(protocol, inputs, target, pin):
     frozen = validate_research_protocol(protocol)
-    keys = ("sample",) if pin in {TIMING_PIN, PEER_PIN, CASH_PIN} else ("sample", "replication")
-    checked(
-        protocol_sha256(frozen) == pin and set(inputs) == {frozen[k]["market"] for k in keys},
-        "Protocol mismatch",
-    )
+    checked(protocol_sha256(frozen) == pin, "Protocol mismatch")
+    keys = [k for k in ("sample", "replication") if k in frozen]
+    expected = {frozen[k]["market"] for k in keys}
+    if "cash_sha256" in frozen["sample"]:
+        expected.add("cash")
+    checked(set(inputs) == expected, "Protocol mismatch")
     checked(not target.exists(), "Verify the existing result first")
+    cash_source = None
+    if "cash" in expected:
+        raw = inputs["cash"].read_bytes()
+        checked(sha256(raw).hexdigest() == frozen["sample"]["cash_sha256"], "Cash extract mismatch")
+        cash_source = json.loads(raw)
     results = {}
     for key in keys:
         sample = frozen[key]
         market = sample["market"]
         results[market] = study(inputs[market], sample, frozen, cash_source=cash_source)
         print("Study complete", market, flush=True)
-    if pin == CASH_PIN:
+    if cash_source is not None:
         results["us"]["cash_sha256"] = frozen["sample"]["cash_sha256"]
     receipt = dict(
         study_id=frozen["protocol_id"],

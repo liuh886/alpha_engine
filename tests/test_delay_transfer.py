@@ -154,6 +154,7 @@ def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
             "peer_protocol.json",
             "state_protocol.json",
             "cash_protocol.json",
+            "joint_protocol.json",
         }
         assert protocol_sha256(json.loads(archive.read("risk_protocol.json"))) == RISK_PIN
         assert protocol_sha256(json.loads(archive.read("delay_protocol.json"))) == dt.PIN
@@ -439,6 +440,7 @@ def test_cash_rejects_replaced_extract(tmp_path):
         ("filing_timeliness", ["us.zip"], "timing-results.json"),
         ("peer_profit", ["us.zip"], "peer-results.json"),
         ("volatility_state", ["us.zip", "cn.zip"], "state-results.json"),
+        ("joint_cash", ["us.zip", "cash.json"], "joint-results.json"),
         ("annual_cash", ["us.zip", "cash.json"], "cash-results.json"),
     ],
 )
