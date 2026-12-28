@@ -11,6 +11,7 @@ import {
   DEFAULT_PREFIX,
   DEFAULT_STORAGE_CLASS,
   WRANGLER_PIN,
+  createScopedR2Client,
   isMissingR2ObjectError,
   classifyR2Failure,
   publicationSummary,
@@ -542,5 +543,98 @@ describe("publish-snapshots-to-r2", () => {
     } finally {
       rmSync(storeRoot, { recursive: true, force: true });
     }
+  });
+});
+
+describe("bucket-scoped R2 transport", () => {
+  const env = {
+    FACTOR_R2_ACCOUNT_ID: "a".repeat(32),
+    FACTOR_R2_ACCESS_KEY_ID: "b".repeat(32),
+    FACTOR_R2_SECRET_ACCESS_KEY: "c".repeat(64),
+  };
+  const immutable = DEFAULT_PREFIX + "/objects/sha256/" + "c".repeat(64) + ".json";
+  const pointer = DEFAULT_PREFIX + "/latest/factor/1.0/pool";
+  const missing = ["404", "<Error><Code>NoSuchKey</Code></Error>"];
+  const found = ['200\n"0abc-1"', "original"];
+  const file = ALLOWLIST_PATH;
+  function transport(...replies) {
+    const calls = [];
+    const client = createScopedR2Client({ env, invoke(cmd, args, options) {
+      calls.push({ cmd, args, options });
+      const [response, body] = replies.shift();
+      if (response instanceof Error) throw response;
+      if (body) writeFileSync(args[args.indexOf("--output") + 1], body);
+      return response;
+    } });
+    return { calls, client };
+  }
+
+  it("uses the scoped endpoint, stdin for credentials and create-only immutable puts", () => {
+    const { calls, client } = transport(missing, ["200"]);
+    assert.equal(client.getObject(DEFAULT_BUCKET, immutable), null);
+    client.putObject(DEFAULT_BUCKET, immutable, file);
+    assert.equal(calls.length, 2);
+    for (const { args, options } of calls) {
+      assert.equal(args[0], "-q");
+      assert.equal(args.at(-1), `https://${env.FACTOR_R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${DEFAULT_BUCKET}/${immutable}`);
+      assert.equal(args[args.indexOf("--config") + 1], "-");
+      assert.ok(options.input.includes(env.FACTOR_R2_ACCESS_KEY_ID + ":" + env.FACTOR_R2_SECRET_ACCESS_KEY));
+      for (const credential of [env.FACTOR_R2_ACCESS_KEY_ID, env.FACTOR_R2_SECRET_ACCESS_KEY]) {
+        assert.ok(!JSON.stringify([args.slice(0, -1), options.env]).includes(credential));
+      }
+    }
+    assert.ok(calls[1].args.includes("If-None-Match: *"));
+    assert.ok(calls[1].args.includes("x-amz-content-sha256: " + sha256(readFileSync(file))));
+    assert.throws(() => client.putObject(DEFAULT_BUCKET, immutable, file), /r2_write_precondition/);
+  });
+
+  it("requires the exact last ETag and never retries a failed conditional pointer update", () => {
+    const { client, calls } = transport(found, ["412", "<Code>PreconditionFailed</Code>"]);
+    assert.throws(() => client.putObject(DEFAULT_BUCKET, pointer, file), /r2_write_precondition/);
+    assert.equal(client.getObject(DEFAULT_BUCKET, pointer).toString(), "original");
+    assert.throws(() => client.putObject(DEFAULT_BUCKET, pointer, file), /r2_write_precondition/);
+    assert.ok(calls[1].args.includes('If-Match: "0abc-1"'));
+    assert.ok(!calls[1].args.includes("--retry"));
+    assert.throws(() => client.putObject(DEFAULT_BUCKET, pointer, file), /r2_write_precondition/);
+    assert.equal(calls.length, 2);
+  });
+
+  it("does not replace an immutable object even when its ETag is known", () => {
+    const { client, calls } = transport(found);
+    client.getObject(DEFAULT_BUCKET, immutable);
+    assert.throws(() => client.putObject(DEFAULT_BUCKET, immutable, file), /r2_write_precondition/);
+    assert.equal(calls.length, 1);
+  });
+
+  it("forgets previous read state on errors and returns only a classified error", () => {
+    for (const [reply, reason] of [
+      [["404", "missing"], "failed"],
+      [["404", "<Code>NoSuchBucket</Code>"], "bucket"],
+      [["403", "<Code>NoSuchKey</Code>"], "denied"],
+      [["403", "<Code>SignatureDoesNotMatch</Code>"], "auth"],
+      [["200\ninvalid", "x"], "failed"],
+      [["429"], "rate"],
+      [["502"], "transport"],
+      [[new Error(env.FACTOR_R2_SECRET_ACCESS_KEY)], "transport"],
+    ]) {
+      const { client, calls } = transport(missing, reply);
+      client.getObject(DEFAULT_BUCKET, pointer);
+      assert.throws(() => client.getObject(DEFAULT_BUCKET, pointer), { message: "r2_read_" + reason });
+      assert.throws(() => client.putObject(DEFAULT_BUCKET, pointer, file), /r2_write_precondition/);
+      assert.equal(calls.length, 2);
+    }
+  });
+
+  it("refuses ambiguous credentials, traversal and bucket overrides", () => {
+    assert.throws(() => createScopedR2Client({ env: { ...env, FACTOR_R2_SECRET_ACCESS_KEY: "invalid\n" } }), /Invalid scoped/);
+    assert.throws(() => publishSnapshotsToR2({
+      storeRoot: REPO_ROOT, scopedR2: true, wranglerLogin: true, env,
+    }), /single R2 transport/);
+    const { client, calls } = transport();
+    assert.throws(() => client.getObject("other", pointer), /canonical bucket/);
+    for (const key of ["secret", pointer + "/../elsewhere", pointer + "?q=0", pointer + "/./x", pointer + "//x"]) {
+      assert.throws(() => client.getObject(DEFAULT_BUCKET, key), /key/);
+    }
+    assert.equal(calls.length, 0);
   });
 });
