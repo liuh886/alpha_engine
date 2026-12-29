@@ -532,3 +532,53 @@ def test_fan_in_still_aborts_on_active_strategy_fatal_failure_when_cn_27_is_froz
     assert fan_in["fatal_strategy_ids"] == ["byd"]
     assert fan_in["contract_frozen_strategy_ids"] == ["cn_27"]
     assert not candidate.exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"requested_end": "2026-12-24"},
+        {"common_history_end": "2026-12-29"},
+        {"common_history_end": None},
+        {"common_history_end": "2026-12-00"},
+        {"strategy_data_ready": False},
+        {"source_policy": "other"},
+        {"trade_ready": True},
+        {"research_only": False},
+    ],
+)
+def test_qqq_reference_mismatch_is_not_a_provider_delay(tmp_path: Path, change: dict) -> None:
+    manifest = dict(
+        requested_end="2026-12-28", common_history_end="2026-12-28",
+        source_policy="yahoo_research_v2", strategy_data_ready=True,
+        trade_ready=False, research_only=True,
+    )
+    path = tmp_path / "bundle_manifest.json"
+    write_object(path, manifest)
+    runner._check_qqq_reference_cutoff(tmp_path, "2026-12-28")
+    write_object(path, {**manifest, **change})
+    with pytest.raises(ValueError):
+        runner._check_qqq_reference_cutoff(tmp_path, "2026-12-28")
+
+
+def test_qqq_delayed_close_blocks_before_replay(tmp_path: Path, monkeypatch) -> None:
+    commands = []
+
+    def run(args, **kwargs):
+        commands.append(args[1])
+        write_object(tmp_path / "qqq-bundle" / "bundle_manifest.json", {
+            "source_policy": "yahoo_research_v2", "requested_end": "2026-12-28",
+            "common_history_end": "2026-12-24", "strategy_data_ready": True,
+            "research_only": True, "trade_ready": False,
+        })
+
+    monkeypatch.setattr(runner, "_materialize_refresh_state", lambda **kwargs: None)
+    monkeypatch.setattr(runner, "_run", run)
+    with pytest.raises(runner.StrategyRefreshBlocked, match="2026-12-24.*2026-12-28") as exc:
+        runner._run_qqq(
+            root=tmp_path, formal_v2_root=tmp_path, result_root=tmp_path,
+            task={"formal_refresh_required": True, "planned_provider_cutoff": "2026-12-28"},
+            generated_at="2026-12-29T04:53:57Z",
+        )
+    assert exc.value.status == "data_blocked"
+    assert commands == ["scripts/data/build_etf_reference_bundle.py"]
