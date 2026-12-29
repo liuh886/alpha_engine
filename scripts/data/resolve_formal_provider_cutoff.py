@@ -534,9 +534,25 @@ def resolve_formal_provider_cutoff(
     for symbol in extra_strategy_symbols:
         _get_or_probe(symbol)
 
+    # CN uses a single market floor. When one required member caps it at
+    # the already sealed prior session, more reads cannot make this request
+    # current. Never use this shortcut for a backfill or a scoped strategy.
+    can_retain = (
+        market_key == "cn"
+        and not strategy_specs
+        and observed >= published_raw
+        and published_raw == seed < requested
+        and seed == _previous_completed(market_key, requested)
+    )
     watermarks: dict[str, str | None] = {}
-    for symbol in probe_symbols:
-        watermarks[symbol] = _get_or_probe(symbol)
+    skipped: list[str] = []
+    for index, symbol in enumerate(probe_symbols):
+        mark = watermarks[symbol] = _get_or_probe(symbol)
+        if mark is None or mark < seed:
+            can_retain = False
+        if can_retain and mark == seed:
+            skipped = probe_symbols[index + 1 :]
+            break
 
     strategy_cutoffs = {
         scope_key: _evaluate_strategy_cutoff(
@@ -601,6 +617,13 @@ def resolve_formal_provider_cutoff(
         }
     member_floor = min([observed] + [str(mark) for mark in watermarks.values() if mark])
     effective = min(member_floor, requested)
+    if skipped:
+        base.update(
+            published_cutoff=published_raw,
+            watermark_source="published_catalog",
+            member_probes_skipped=True,
+            unprobed_symbols=skipped,
+        )
     lagging = [
         {"symbol": symbol, "watermark": str(mark), "requested": requested}
         for symbol, mark in sorted(watermarks.items())
