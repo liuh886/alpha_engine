@@ -38,7 +38,6 @@ from src.data.symbol_identity import (
 )
 from src.data.validation.schema import validate_market_data
 from src.research.selected_pool_guard import resolve_selected_pool
-from src.research.us87_price_integrity import FACTOR_TOLERANCE, SCALE_FACTORS
 
 REGISTRY = Path("configs/pools/selected_pool_registry_v1.yaml")
 LIFECYCLE_REGISTRY = Path(
@@ -409,40 +408,27 @@ def _fetch_with_retries(
     return last_response, combined_attempts
 
 
+# Twenty open-to-open/close-to-close returns require 21 observations.
+# This is a boundary guard, not a certification of the older vendor history.
+_US_ADJUSTMENT_OVERLAP = 21
+
+
 def _adjustment_basis_changed(
-    *,
-    source_path: Path,
-    fetched: pd.DataFrame,
-    at: pd.Timestamp,
-    symbol: str,
+    expected: pd.DataFrame, candidate: pd.DataFrame
 ) -> bool:
-    """Detect a vendor adjustment-basis change at an incremental seed boundary.
+    """Compare normalized same-vendor rows, including the older side of a dividend.
 
-    The governed seed is an immutable snapshot of the vendor's adjusted history.
-    A split after that snapshot re-bases the vendor's entire history, so a fresh
-    incremental tail no longer reconciles with the seed. Splicing the two bases
-    fabricates a >=3:1 discontinuity that the US price-integrity audit correctly
-    rejects. Compare the exact overlap session with the audit's own scale
-    predicate so only a suspected split triggers a full-history rebuild.
+    Use the same price tolerance as the cross-provider overlap guard. A
+    missing date cannot establish a common basis and requires full coverage.
     """
-
-    try:
-        governed = _normalize_frame(pd.read_csv(source_path), symbol=symbol)
-        tail = _normalize_frame(fetched, symbol=symbol)
-    except (OSError, ValueError, KeyError, TypeError):
+    if expected.empty:
         return False
-    old = governed.loc[governed["date"] == at, "close"]
-    new = tail.loc[tail["date"] == at, "close"]
-    if len(old) != 1 or len(new) != 1:
-        return False
-    old_close = float(old.iloc[0])
-    new_close = float(new.iloc[0])
-    if old_close <= 0.0 or new_close <= 0.0:
-        return False
-    ratio = new_close / old_close
-    factor = max(ratio, 1.0 / ratio)
+    fields = ["open", "high", "low", "close", "factor"]
+    before = expected.set_index("date")[fields]
+    after = candidate.set_index("date")[fields].reindex(before.index)
     return any(
-        abs(factor / scale - 1.0) <= FACTOR_TOLERANCE for scale in SCALE_FACTORS
+        not math.isclose(float(a), float(b), rel_tol=1e-6, abs_tol=1e-8)
+        for a, b in zip(before.to_numpy().flat, after.to_numpy().flat, strict=True)
     )
 
 
@@ -834,16 +820,27 @@ def refresh_selected_pool_prices(
 
             incremental = not full_refresh and audit.get("status") == "ready"
             fetch_start = start
+            probe_start = start
+            seed: pd.DataFrame | None = None
+            overlap: pd.DataFrame | None = None
             if incremental:
                 fetch_start = max(
                     pd.Timestamp(start), pd.Timestamp(str(audit["last_date"]))
                 ).date().isoformat()
+                probe_start = fetch_start
+                if market_key == "us":
+                    # Widen this one request only. Keep the last seed date as
+                    # the validated splice point for incremental-only adapters.
+                    seed = _normalize_frame(pd.read_csv(source_path), symbol=symbol)
+                    overlap = seed.loc[seed["date"] >= pd.Timestamp(start)].tail(_US_ADJUSTMENT_OVERLAP)
+                    if not overlap.empty:
+                        probe_start = overlap["date"].iloc[0].date().isoformat()
 
             response, attempt_rows = _fetch_with_retries(
                 data_router,
                 symbol=symbol,
                 market=market_key,
-                start=fetch_start,
+                start=probe_start,
                 cutoff=cutoff,
                 max_rounds=max_rounds,
             )
@@ -852,28 +849,37 @@ def refresh_selected_pool_prices(
                 and response.ok and response.result is not None
                 and response.result.provider == "yfinance"
             )
-            # A split after the seed snapshot re-bases the vendor's whole
-            # adjusted history; an incremental tail then no longer reconciles
-            # with the seed. Rebuild from the same vendor's full history instead
-            # of merging incompatible price bases.
-            basis_repair = (
+            # A dividend can alter older adjusted quotes while the last
+            # overlap row still matches exactly. Never splice two vintages.
+            repair_tail = None
+            if (
                 not full_history_fallback
-                and incremental
-                and market_key == "us"
+                and overlap is not None and not overlap.empty
                 and response.ok and response.result is not None
                 and str(response.result.provider or "").strip().lower() == "yfinance"
-                and _adjustment_basis_changed(
-                    source_path=source_path,
-                    fetched=response.result.df,
-                    at=pd.Timestamp(fetch_start),
-                    symbol=symbol,
-                )
-            )
+            ):
+                try:
+                    _validate_provider_identity(
+                        market=market_key, symbol=symbol, provider_symbol=response.result.provider_symbol
+                    )
+                    candidate = _normalize_frame(response.result.df, symbol=symbol)
+                except (ValueError, KeyError, TypeError):
+                    # Normalization errors are reported by the common path below.
+                    pass
+                else:
+                    if (
+                        candidate["date"].eq(pd.Timestamp(cutoff)).any()
+                        and _adjustment_basis_changed(overlap, candidate)
+                    ):
+                        repair_tail = candidate.loc[
+                            candidate["date"].between(pd.Timestamp(probe_start), pd.Timestamp(cutoff))
+                        ]
+            basis_repair = repair_tail is not None
             full_history_rebuild = full_history_fallback or basis_repair
             if full_history_rebuild:
                 # Formal auxiliary Yahoo admission requires a complete source
                 # vintage. Never label a seed+tail merge as a full refresh.
-                if fetch_start != start:
+                if probe_start != start:
                     response, full_attempts = _fetch_with_retries(
                         data_router, symbol=symbol, market=market_key,
                         start=start, cutoff=cutoff, max_rounds=max_rounds,
@@ -920,6 +926,8 @@ def refresh_selected_pool_prices(
                         "and cannot replace governed adjusted history without a sealed "
                         "incremental seed"
                     )
+                if basis_repair and selected_provider != "yfinance":
+                    raise ValueError("adjusted price repair requires the same provider")
                 identity = _validate_provider_identity(
                     market=market_key,
                     symbol=symbol,
@@ -943,13 +951,17 @@ def refresh_selected_pool_prices(
                     start=fetch_start,
                     cutoff=cutoff,
                 )
+                if repair_tail is not None and _adjustment_basis_changed(repair_tail, fetched):
+                    raise ValueError("full adjusted history conflicts with the observed tail")
                 if full_history_rebuild and audit.get("status") == "ready":
-                    seeded = _normalize_frame(pd.read_csv(source_path), symbol=symbol)
+                    seeded = seed if seed is not None else _normalize_frame(
+                        pd.read_csv(source_path), symbol=symbol
+                    )
                     seeded = seeded.loc[seeded["date"].between(pd.Timestamp(start), pd.Timestamp(cutoff))]
                     if not set(seeded["date"]).issubset(set(fetched["date"])):
                         raise ValueError("full-history fallback omits governed observation dates")
                 if incremental:
-                    governed = _normalize_frame(
+                    governed = seed if seed is not None else _normalize_frame(
                         pd.read_csv(source_path), symbol=symbol
                     )
                     cutoff_fallback = tail_only_fallback or any(
