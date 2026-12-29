@@ -30,7 +30,9 @@ def test_disjoint_market_inputs_and_trial_budget(tmp_path):
         dt.study(bad, cfg["sample"], cfg)
     cfg["training"] += "!"
     with pytest.raises(ValueError, match="Protocol mismatch"):
-        dt.run(cfg, {"us": bad, "cn": bad}, tmp_path / "result")
+        paired_studies()["delay_transfer"].transfer(
+            cfg, {"us": bad, "cn": bad}, tmp_path / "result"
+        )
 
 
 def test_own_return_excluded_and_small_sectors_blocked():
@@ -149,6 +151,7 @@ def test_paired_runtime_keeps_only_pinned_protocols_and_modules(tmp_path):
             "risk_protocol.json",
             "delay_protocol.json",
             "volume_protocol.json",
+            "gap_protocol.json",
             "asymmetry_protocol.json",
             "timing_protocol.json",
             "peer_protocol.json",
@@ -209,10 +212,10 @@ def test_volume_protocol_rejects_substitution(tmp_path):
         assert cfg[market]["archive_sha256"] == frozen()[market]["archive_sha256"]
     inputs = dict(us=None, cn=None)
     with pytest.raises(ValueError, match="Protocol mismatch"):
-        dt.run(cfg, inputs, tmp_path / "wrong")
+        paired_studies()["delay_transfer"].transfer(cfg, inputs, tmp_path / "wrong")
     cfg["direction"] = "negative"
     with pytest.raises(ValueError, match="Protocol mismatch"):
-        dt.run_volume(cfg, inputs, tmp_path / "wrong")
+        paired_studies()["volume_surprise"].transfer(cfg, inputs, tmp_path / "wrong")
 
 
 def test_asymmetry_recovers_both_slopes_and_excludes_invalid_volume():
@@ -265,7 +268,7 @@ def test_asymmetry_protocol_cannot_substitute_market_or_direction(tmp_path):
         assert cfg[market]["archive_sha256"] == frozen()[market]["archive_sha256"]
     for field, value in [("direction", "negative"), ("sample", cfg["replication"])]:
         with pytest.raises(ValueError, match="Protocol mismatch"):
-            dt.run_asymmetry(
+            paired_studies()["market_asymmetry"].transfer(
                 dict(cfg, **{field: value}), dict(us=None, cn=None), tmp_path / "wrong"
             )
 
@@ -279,7 +282,9 @@ def test_timing_refuses_extra_market_and_records_missing_pairs(tmp_path):
     assert cfg["sample"] == frozen()["sample"]
     assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 117
     with pytest.raises(ValueError, match="Protocol mismatch"):
-        dt.run_timing(cfg, dict(us=None, cn=None), tmp_path / "wrong")
+        paired_studies()["filing_timeliness"].transfer(
+            cfg, dict(us=None, cn=None), tmp_path / "wrong"
+        )
     predictor = dt.ControlledForecast(cfg["sample"], cfg)
     dates = pd.date_range("2024-01-01", periods=21).strftime("%Y-%m-%d")
     closes = pd.DataFrame({"a": [1] * 21, "b": [0] + [1] * 20}, index=dates)
@@ -328,7 +333,7 @@ def test_peer_pin_and_single_market(tmp_path):
     assert cfg["sample"] == frozen()["sample"]
     assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 1 == 118
     with pytest.raises(ValueError, match="Protocol mismatch"):
-        dt.run_peer(cfg, dict(us=None, cn=None), tmp_path / "wrong")
+        paired_studies()["peer_profit"].transfer(cfg, dict(us=None, cn=None), tmp_path / "wrong")
 
 
 @pytest.mark.parametrize("scale,sign", [(2, -1), (0.5, 1)])
@@ -361,7 +366,7 @@ def test_both_states_must_pass_and_no_substitution(tmp_path):
     assert protocol_sha256(cfg) == dt.STATE_PIN
     assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 2 == 120
     with pytest.raises(ValueError, match="Protocol mismatch"):
-        dt.run_state(cfg, dict(us=None), tmp_path / "wrong")
+        paired_studies()["volatility_state"].transfer(cfg, dict(us=None), tmp_path / "wrong")
     ledger = {i: dict(state="expansion" if i < 20 else "other") for i in range(40)}
     diag = {i: dict(ic=0.01) for i in ledger}
     assert dt.state_summary(ledger, diag)[1]
@@ -427,7 +432,7 @@ def test_cash_rejects_replaced_extract(tmp_path):
     bad = tmp_path / "bad"
     bad.write_bytes(b"{}")
     with pytest.raises(ValueError, match="Cash extract mismatch"):
-        dt.run_cash(cfg, dict(us=None, cash=bad), tmp_path / "wrong")
+        paired_studies()["annual_cash"].transfer(cfg, dict(us=None, cash=bad), tmp_path / "wrong")
 
 
 @pytest.mark.parametrize(
@@ -436,6 +441,7 @@ def test_cash_rejects_replaced_extract(tmp_path):
         ("volatility_transfer", ["us.zip", "cn.zip"], "volatility.json"),
         ("delay_transfer", ["us.zip", "cn.zip"], "delay-results.json"),
         ("volume_surprise", ["us.zip", "cn.zip"], "volume-results.json"),
+        ("gap_reversal", ["us.zip", "cn.zip"], "gap-results.json"),
         ("market_asymmetry", ["us.zip", "cn.zip"], "asymmetry-results.json"),
         ("filing_timeliness", ["us.zip"], "timing-results.json"),
         ("peer_profit", ["us.zip"], "peer-results.json"),
@@ -476,3 +482,84 @@ def test_runtime_dispatch_validates_each_source_before_call(
     with pytest.raises(ValueError, match="Existing result"):
         worker.run_paired(mode, runtime)
     assert (tmp_path / result).read_bytes() == b"receipt"
+
+
+def test_gap_reversal_pairs_the_same_day_and_counts_strict_inequalities():
+    dates = pd.date_range("2023-01-01", periods=21)
+    c = pd.DataFrame(10.0, index=dates, columns=list("ABCDE"))
+    o = c.copy()
+    v = c.copy()
+    # The first close supplies an anchor only. Equality on either leg is false.
+    o.iloc[0, 0] = 15.0
+    o.iloc[1, 0] = 11.0
+    o.iloc[2, 0] = 9.0
+    o.iloc[3, 0] = 12.0
+    c.iloc[3, 0] = 12.0
+    o.iloc[4, 0] = 12.0
+    o.iloc[20, 0] = 11.0
+    v.iloc[1, 1] = 0.0
+    c.iloc[0, 2] = np.nan
+    o.iloc[19, 3] = np.inf
+    score, good, margins = dt.gap_reversal(c, o, v)
+    assert good.tolist() == [True, False, False, False, True]
+    assert score.to_dict() == {"A": 2 / 20, "E": 0.0}
+    assert margins.loc["A"].to_dict() == {"up_gap": 3 / 20, "down_day": 3 / 20}
+    # A consistent unit change leaves the event unchanged.
+    assert dt.gap_reversal(c * 0.5, o * 0.5, v)[0].equals(score)
+    for wrong in [o.iloc[::-1], o.iloc[1:], o.iloc[:, ::-1]]:
+        with pytest.raises(ValueError, match="Misaligned"):
+            dt.gap_reversal(c, wrong, v)
+
+
+def test_gap_schedule_and_controls_are_frozen(tmp_path, monkeypatch):
+    entry = paired_studies()["gap_reversal"]
+    cfg = entry.validate(entry.path.read_bytes())
+    assert entry.pin == dt.GAP_PIN
+    assert cfg["maximum_trials"] == cfg["prior_trial_count"] + 2 == 127
+    assert cfg["sample"]["end"] < "2026-11-20"
+    assert cfg["holding_period_sessions"] == 10 and cfg["direction"] == "positive"
+    with pytest.raises(ValueError, match="Protocol mismatch"):
+        entry.transfer(
+            dict(cfg, direction="negative"), {"us": None, "cn": None}, tmp_path / "wrong"
+        )
+    with pytest.raises(ValueError, match="Protocol mismatch"):
+        entry.transfer(cfg, {"us": None}, tmp_path / "wrong")
+    rng = np.random.default_rng(44)
+    names = [f"s{i}" for i in range(55)]
+    days = pd.bdate_range("2023-01-02", periods=23).strftime("%Y-%m-%d")
+    c = pd.DataFrame(100.0 * np.exp(rng.normal(size=(23, 55)) * 0.03), index=days, columns=names)
+    o = c * (1 + rng.normal(size=c.shape) * 0.01)
+    v = c * 100
+    sectors = pd.Series(["a", "b", "c", "d", "e"] * 11, index=names)
+    dates = []
+
+    def book(events, day, market):
+        dates.append(day.isoformat())
+        return events
+
+    monkeypatch.setattr(dt, "book_size", book)
+    cut = days[20]
+    score = dt.ControlledForecast(cfg["sample"], cfg)
+    events = {s: i + 1 for i, s in enumerate(names)}
+
+    def predict():
+        audit = dict(entry=days[21], exit="2023-03-01")
+        return score(audit, c.loc[:cut], o.loc[:cut], v.loc[:cut], None, sectors, events)[0].iloc[
+            :, 0
+        ]
+
+    actual = predict()
+    assert dates == [cut] * len(names)
+    x, m = [], []
+    for s in names:
+        up = [o[s].iloc[t] > c[s].iloc[t - 1] for t in range(1, 21)]
+        down = [o[s].iloc[t] > c[s].iloc[t] for t in range(1, 21)]
+        x.append([sum(up), sum(down)])
+        m.append(sum(u and d for u, d in zip(up, down)))
+    assert np.max(np.abs(actual.to_numpy() @ pd.DataFrame(x).rank(pct=True).to_numpy())) < 1e-7
+    assert actual.std(ddof=0) == pytest.approx(1)
+    assert actual.to_numpy() @ pd.Series(m).rank().to_numpy() > 0
+    # No next-open or exit information reaches the cross-section.
+    o.iloc[21:] = np.nan
+    c.iloc[21:] = 1.0e7
+    pd.testing.assert_series_equal(actual, predict())

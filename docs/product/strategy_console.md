@@ -89,6 +89,7 @@ worker still uses `AE_INPUT_SHA256` and writes `result.json`.
 | volatility_transfer | US, CN | volatility.json |
 | delay_transfer | US, CN | delay-results.json |
 | volume_surprise | US, CN | volume-results.json |
+| gap_reversal | US, CN | gap-results.json |
 | market_asymmetry | US, CN | asymmetry-results.json |
 | volatility_state | US, CN | state-results.json |
 | filing_timeliness | US | timing-results.json |
