@@ -497,25 +497,13 @@ def _rescale(frame: pd.DataFrame, factor: float) -> pd.DataFrame:
     return scaled
 
 
-def test_adjustment_basis_change_uses_integrity_scale_predicate(
-    tmp_path: Path,
-) -> None:
-    source = tmp_path / "CRWD.csv"
+@pytest.mark.parametrize("scale", [0.25, 0.99, 0.9982579, 1.001])
+def test_adjustment_basis_compares_the_full_requested_overlap(scale: float) -> None:
     seed = _frame()
-    _write_csv(source, seed)
-    at = pd.Timestamp("2021-01-05")
-    split_tail = _rescale(seed.tail(1), 0.25)
-    dividend_tail = _rescale(seed.tail(1), 0.99)
-
-    assert module._adjustment_basis_changed(
-        source_path=source, fetched=split_tail, at=at, symbol="CRWD"
-    ) is True
-    assert module._adjustment_basis_changed(
-        source_path=source, fetched=dividend_tail, at=at, symbol="CRWD"
-    ) is False
-    assert module._adjustment_basis_changed(
-        source_path=source, fetched=seed.tail(1), at=pd.Timestamp("2021-01-06"), symbol="CRWD"
-    ) is False
+    dividend = pd.concat([_rescale(seed.head(1), scale), seed.tail(1)])
+    assert module._adjustment_basis_changed(seed, dividend) is True
+    assert module._adjustment_basis_changed(seed, seed.tail(1)) is True
+    assert module._adjustment_basis_changed(seed, _rescale(seed, 1.0000001)) is False
 
 
 def test_incremental_refresh_rebuilds_full_history_after_split_rebase(
@@ -551,7 +539,7 @@ def test_incremental_refresh_rebuilds_full_history_after_split_rebase(
     # First the incremental tail is detected as a new adjustment basis; the
     # rebuild then fetches the full history from the same vendor.
     assert router.requests == [
-        ("CRWD", "2021-01-05", "2021-01-06"),
+        ("CRWD", "2021-01-04", "2021-01-06"),
         ("CRWD", "2021-01-01", "2021-01-06"),
     ]
     record = next(row for row in payload["records"] if row["symbol"] == "CRWD")
@@ -569,36 +557,89 @@ def test_incremental_refresh_rebuilds_full_history_after_split_rebase(
     assert merged["close"].tolist() == [2.625, 2.875, 3.125]
 
 
-def test_incremental_refresh_keeps_small_dividend_basis_drift(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_dividend_rebases_history_when_last_overlap_matches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Sub-split adjustment drift must stay on the governed incremental path."""
-
     _prepare_us_contract(tmp_path, monkeypatch)
     source = tmp_path / "source"
-    old_full = _frame(dates=("2021-01-04", "2021-01-05", "2021-01-06"))
-    _write_csv(source / "CRWD.csv", old_full.iloc[:2].reset_index(drop=True))
-    _write_csv(source / "QQQ.csv", old_full)
-    drifted_tail = _rescale(old_full.iloc[1:], 0.99).reset_index(drop=True)
-    router = SequenceRouter([drifted_tail], provider="yfinance")
+    days = tuple(pd.bdate_range("2026-11-16", periods=27).strftime("%Y-%m-%d"))
+    full = _frame(dates=days)
+    seed = full.iloc[:-1]
+    _write_csv(source / "CRWD.csv", seed)
+    _write_csv(source / "QQQ.csv", full)
+    digest = module._sha256(source / "CRWD.csv")
+    adjusted = pd.concat([_rescale(full.iloc[:-5], 0.9982579), full.tail(5)])
+    router = SequenceRouter([adjusted.tail(22), adjusted], provider="yfinance")
     output = tmp_path / "output"
-
     payload = module.refresh_selected_pool_prices(
-        root=tmp_path,
-        market="us",
-        source_csv_dir=source,
-        output_root=output,
-        start="2021-01-01",
-        cutoff="2021-01-06",
-        router=router,  # type: ignore[arg-type]
-        max_rounds=1,
+        root=tmp_path, market="us", source_csv_dir=source, output_root=output,
+        start=days[0], cutoff=days[-1], router=router, max_rounds=1,  # type: ignore[arg-type]
     )
+    assert router.requests == [
+        ("CRWD", days[-22], days[-1]),
+        ("CRWD", days[0], days[-1]),
+    ]
+    row = next(r for r in payload["records"] if r["symbol"] == "CRWD")
+    assert row["action"] == "fetched_full_refresh" and row["adjustment_basis_repair"]
+    merged = pd.read_csv(output / "data" / "csv_source" / "CRWD.csv")
+    assert merged["open"].tolist() == pytest.approx(adjusted["open"].tolist())
+    assert module._sha256(source / "CRWD.csv") == digest
 
-    assert router.requests == [("CRWD", "2021-01-05", "2021-01-06")]
-    record = next(row for row in payload["records"] if row["symbol"] == "CRWD")
-    assert record["action"] == "fetched_incremental_update"
-    assert "adjustment_basis_repair" not in record
+
+def test_same_basis_widens_one_request_without_rewriting_older_quotes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepare_us_contract(tmp_path, monkeypatch)
+    source = tmp_path / "source"
+    full = _frame(dates=("2021-01-04", "2021-01-05", "2021-01-06"))
+    _write_csv(source / "CRWD.csv", full.iloc[:2])
+    _write_csv(source / "QQQ.csv", full)
+    tail = _rescale(full, 1.0000001)
+    router = SequenceRouter([tail], provider="yfinance")
+    output = tmp_path / "output"
+    result = module.refresh_selected_pool_prices(
+        root=tmp_path, market="us", source_csv_dir=source, output_root=output,
+        start="2021-01-01", cutoff="2021-01-06", router=router, max_rounds=1,  # type: ignore[arg-type]
+    )
+    assert router.requests == [("CRWD", "2021-01-04", "2021-01-06")]
+    row = next(r for r in result["records"] if r["symbol"] == "CRWD")
+    assert row["action"] == "fetched_incremental_update"
+    assert "adjustment_basis_repair" not in row
+    assert pd.read_csv(output / "data" / "csv_source" / "CRWD.csv")["open"].iloc[0] == 10
+
+
+@pytest.mark.parametrize("problem", ["dropped_seed", "tail_disagreement", "changed_provider"])
+def test_adjustment_repair_requires_consistent_full_history_from_same_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str,
+) -> None:
+    _prepare_us_contract(tmp_path, monkeypatch)
+    source, output = tmp_path / "source", tmp_path / "output"
+    full = _frame(dates=("2021-01-04", "2021-01-05", "2021-01-06", "2021-01-07"))
+    _write_csv(source / "CRWD.csv", full.iloc[:3])
+    _write_csv(source / "QQQ.csv", full)
+    original = (source / "CRWD.csv").read_bytes()
+    revised = _rescale(full, 0.9982579)
+    candidate = revised.copy()
+    if problem == "dropped_seed":
+        candidate = candidate.iloc[1:].copy()
+    elif problem == "tail_disagreement":
+        candidate.loc[1, "open"] *= 0.99
+
+    class RepairRouter(SequenceRouter):
+        def fetch_daily_bars(self, **kwargs):
+            if self.calls and problem == "changed_provider":
+                self.provider = "other"
+            return super().fetch_daily_bars(**kwargs)
+
+    router = RepairRouter([revised.iloc[1:], candidate], provider="yfinance")
+    with pytest.raises(RuntimeError, match="refresh failed.*CRWD"):
+        module.refresh_selected_pool_prices(
+            root=tmp_path, market="us", source_csv_dir=source, output_root=output,
+            start="2021-01-01", cutoff="2021-01-07", router=router, max_rounds=1,  # type: ignore[arg-type]
+        )
+    assert len(router.requests) == 2
+    assert not (output / "data" / "csv_source" / "CRWD.csv").exists()
+    assert (source / "CRWD.csv").read_bytes() == original
 
 
 @pytest.mark.parametrize("mismatch", [None, "price", "factor", "volume", "missing_overlap", "early_history", "same_source_retry", "all_lag", "all_before_seed"])
@@ -1161,7 +1202,7 @@ def test_us_stooq_fallback_appends_only_beyond_cutoff_and_preserves_overlap(
         def fetch_daily_bars(self, req):
             if req.symbol == "AAPL":
                 raise DataFetchError("empty data for AAPL")
-            bars = pd.concat([governed.tail(1), _frame(dates=("2021-01-06",))], ignore_index=True)
+            bars = pd.concat([governed, _frame(dates=("2021-01-06",))], ignore_index=True)
             bars["date"] = pd.to_datetime(bars["date"])
             return FetchResult("yfinance", req.symbol, req.market, req.start, req.end, bars, req.symbol)
 
