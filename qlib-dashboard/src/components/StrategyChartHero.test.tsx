@@ -223,6 +223,16 @@ beforeEach(() => {
 });
 
 describe('StrategyChartHero', () => {
+  it('qualifies US x1.3 replay without attributing the same limitation to QQQ', async () => {
+    const first = renderHero(overlayRun);
+    await screen.findByTestId('nav-chart-stub');
+    expect(screen.getByRole('note')).toHaveTextContent('redistributed their weights');
+    first.unmount();
+    renderHero();
+    await screen.findByTestId('nav-chart-stub');
+    expect(screen.queryByText(/Historical replay only/)).toBeNull();
+  });
+
   it('renders the default 1Y declared comparison without requesting market evidence', async () => {
     renderHero();
     const chart = await screen.findByTestId('strategy-nav-chart');

@@ -1,3 +1,4 @@
+import { ReplayCaveat } from './ReplayCaveat';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EntityChartPanel } from '@/components/workspace/EntityWorkspace';
 import { BaselineControl } from '@/components/charts/BaselineControl';
@@ -778,6 +779,7 @@ export function StrategyChartHero({
       )}
       controls={headerControls}
     >
+      {(run.modelVersionId === 'us_x1_3' || selectedModels.some(item => item.modelVersionId === 'us_x1_3')) && <ReplayCaveat />}
       {!navLoaded ? (
         <p role="status" className="p-6 text-sm text-muted-foreground">Loading verified NAV projection…</p>
       ) : (
