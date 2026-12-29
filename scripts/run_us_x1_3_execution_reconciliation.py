@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -31,7 +32,7 @@ def _load_json(path: Path) -> dict:
     return payload
 
 
-def _usx13_bundle(formal_root: Path) -> tuple[dict, dict, dict]:
+def _usx13_bundle(formal_root: Path, *, expected_bundle: str | None = None) -> tuple[dict, dict, dict]:
     catalog = _load_json(formal_root / "catalog.json")
     matches = [
         row for row in catalog.get("records", [])
@@ -40,6 +41,8 @@ def _usx13_bundle(formal_root: Path) -> tuple[dict, dict, dict]:
     if len(matches) != 1:
         raise ValueError("expected exactly one formal US x1.3 catalog record")
     manifest_path = formal_root / str(matches[0]["manifest_path"])
+    if expected_bundle and manifest_path.parent.name != expected_bundle:
+        raise ValueError(f"frozen experiment requires archive {expected_bundle}")
     manifest = _load_json(manifest_path)
     sections = {row["section_id"]: row["path"] for row in manifest.get("sections", [])}
     base = manifest_path.parent
@@ -48,30 +51,29 @@ def _usx13_bundle(formal_root: Path) -> tuple[dict, dict, dict]:
     return manifest, portfolio, performance
 
 
-def _next_session(calendar: list[str], day: str) -> str | None:
-    if day in calendar:
-        index = calendar.index(day)
-        return calendar[index + 1] if index + 1 < len(calendar) else None
-    after = [value for value in calendar if value > day]
-    return after[0] if after else None
-
-
 def build_periods(
     *,
     formal_root: Path,
     evidence_root: Path,
     cutoff: str | None = None,
-) -> tuple[list[dict], dict | None]:
-    manifest, portfolio, performance = _usx13_bundle(formal_root)
-    effective_cutoff = cutoff or str(manifest.get("evidence_cutoff") or "")
-    if not effective_cutoff:
-        raise ValueError("evidence cutoff unavailable")
-    calendar = exchange_sessions("us", "2024-01-01", "2026-12-31")
-    signals = {
-        str(signal.get("signal_date")): signal
-        for signal in portfolio.get("signals", [])
-        if isinstance(signal, dict) and signal.get("window_role") != "prospective_unrealized"
-    }
+    expected_bundle: str | None = None,
+) -> tuple[list[dict], dict]:
+    manifest, portfolio, performance = _usx13_bundle(formal_root, expected_bundle=expected_bundle)
+    archive_end = str(manifest.get("evidence_cutoff") or "")
+    effective_cutoff = cutoff or archive_end
+    if not archive_end or effective_cutoff > archive_end:
+        raise ValueError("requested cutoff beyond formal evidence")
+    calendar = exchange_sessions("us", "2024-01-01", effective_cutoff)
+    index = {day: i for i, day in enumerate(calendar)}
+    signals = {}
+    for signal in portfolio.get("signals", []):
+        if signal.get("window_role") == "prospective_unrealized":
+            continue
+        day = signal["signal_date"]
+        if day <= effective_cutoff:
+            if day in signals:
+                raise ValueError(f"duplicate signal on {day}")
+            signals[day] = signal
     report_rows = [
         row for row in performance.get("report", [])
         if isinstance(row, dict)
@@ -95,7 +97,7 @@ def build_periods(
                     }
                     for bar in payload.get("bars", [])
                     if isinstance(bar, dict)
-                    and bar.get("time")
+                    and bar.get("time") in index
                     and bar.get("open") is not None
                     and bar.get("close") is not None
                 }
@@ -103,17 +105,43 @@ def build_periods(
 
     periods: list[dict] = []
     alignment: list[dict] = []
+    seen: set[str] = set()
     for row in sorted(report_rows, key=lambda item: str(item.get("date"))):
         signal_date = str(row.get("date"))
+        if signal_date in seen:
+            raise ValueError(f"duplicate report on {signal_date}")
+        seen.add(signal_date)
         signal = signals.get(signal_date)
-        if signal is None:
+        weights = signal.get("target_weights") if signal else None
+        holding_end = str(row["holding_end_date"])
+        start = index.get(signal_date)
+        reason = None
+        if start is None or index.get(holding_end) != start + 10:
+            reason = "invalid_holding_window"
+        elif start + 11 >= len(calendar):
+            reason = "next_open_after_cutoff"
+        elif not signal:
+            reason = "missing_signal"
+        elif not isinstance(weights, dict) or len(weights) != 15 or not all(
+            isinstance(v, (int, float)) and math.isclose(v, 1 / 15, abs_tol=1e-8)
+            for v in weights.values()
+        ):
+            reason = "invalid_target_basket"
+        else:
+            targets = signal.get("ranked_targets") or []
+            if len(targets) != 15 or {v["instrument"] for v in targets} != set(weights):
+                reason = "incomplete_target_evidence"
+            elif any(
+                type(v.get("reference_price")) not in (int, float)
+                or not math.isfinite(v["reference_price"]) or v["reference_price"] <= 0
+                for v in targets
+            ):
+                reason = "missing_signal_reference_price"
+        if reason:
+            periods.append({"signal_date": signal_date, "unavailable_reason": reason})
             continue
-        weights = signal.get("target_weights")
-        if not isinstance(weights, dict) or not weights:
-            continue
-        holding_end = str(row.get("holding_end_date"))
-        next_entry = _next_session(calendar, signal_date)
-        next_exit = _next_session(calendar, holding_end)
+        assert start is not None and isinstance(weights, dict)
+        next_entry, next_exit = calendar[start + 1], calendar[start + 11]
         close_entry, close_exit, open_entry, open_exit = {}, {}, {}, {}
         for symbol in weights:
             bars = _prices(symbol)
@@ -121,9 +149,9 @@ def build_periods(
                 close_entry[symbol] = bars[signal_date]["close"]
             if holding_end in bars:
                 close_exit[symbol] = bars[holding_end]["close"]
-            if next_entry and next_entry in bars:
+            if next_entry in bars:
                 open_entry[symbol] = bars[next_entry]["open"]
-            if next_exit and next_exit in bars:
+            if next_exit in bars:
                 open_exit[symbol] = bars[next_exit]["open"]
         periods.append(
             {
@@ -132,7 +160,7 @@ def build_periods(
                 "next_open_entry_date": next_entry or "",
                 "next_open_exit_date": next_exit or "",
                 "target_weights": {str(k): float(v) for k, v in weights.items()},
-                "turnover": float(row.get("turnover", 0.0)),
+                "turnover": row.get("turnover"),
                 "close_entry_prices": close_entry,
                 "close_exit_prices": close_exit,
                 "open_entry_prices": open_entry,
@@ -165,7 +193,8 @@ def main() -> int:
     if config.get("research_only") is not True or config.get("trade_ready") is not False:
         raise SystemExit("frozen reconciliation boundary invalid")
     periods, meta = build_periods(
-        formal_root=args.formal_root, evidence_root=args.evidence_root, cutoff=args.cutoff
+        formal_root=args.formal_root, evidence_root=args.evidence_root, cutoff=args.cutoff,
+        expected_bundle=Path(config["arms"]["close_research_mark"]["existing_formal_source"]).name,
     )
     report = paired_execution_reconciliation(
         periods=periods,
@@ -191,7 +220,8 @@ def main() -> int:
             "note": "Close-arm net return is expected to reconcile with retained formal period_return; any difference is reported, not hidden.",
         }
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    with args.output.open("x", encoding="utf-8") as output:
+        output.write(json.dumps(report, indent=1, sort_keys=True) + "\n")
     print(json.dumps({
         "status": report["status"],
         "usable_periods": report["usable_periods"],

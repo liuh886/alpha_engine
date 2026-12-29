@@ -30,6 +30,9 @@ def paired_execution_reconciliation(
     skipped: list[dict[str, Any]] = []
     for raw in periods:
         signal_date = str(raw.get("signal_date") or "")
+        if raw.get("unavailable_reason"):
+            skipped.append({"signal_date": signal_date, "reason": str(raw["unavailable_reason"])})
+            continue
         weights = raw.get("target_weights")
         if not signal_date or not isinstance(weights, Mapping) or not weights:
             skipped.append({"signal_date": signal_date, "reason": "missing_signal_or_weights"})
@@ -90,6 +93,7 @@ def paired_execution_reconciliation(
             "schema_version": REPORT_SCHEMA,
             "status": "blocked_no_usable_periods",
             "reason": "no_paired_periods_with_finite_prices",
+            "scheduled_periods": len(periods),
             "usable_periods": 0,
             "skipped_periods": skipped,
             "research_only": True,
@@ -116,12 +120,13 @@ def paired_execution_reconciliation(
         }
     return {
         "schema_version": REPORT_SCHEMA,
-        "status": "paired_reconciliation_complete",
+        "status": "paired_reconciliation_partial" if skipped else "paired_reconciliation_complete",
         "research_only": True,
         "trade_ready": False,
         "auto_promotion_allowed": False,
         "holding_sessions": holding_sessions,
         "cost_bps": float(cost_bps),
+        "scheduled_periods": len(periods),
         "usable_periods": len(usable),
         "skipped_periods": skipped,
         "summary": {

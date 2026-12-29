@@ -349,7 +349,8 @@ def test_paired_execution_reconciliation_uses_same_weights_cost_and_skips_missin
         },
     ]
     report = paired_execution_reconciliation(periods=periods, cost_bps=20.0, holding_sessions=10)
-    assert report["status"] == "paired_reconciliation_complete"
+    assert report["status"] == "paired_reconciliation_partial"
+    assert report["scheduled_periods"] == 3
     assert report["usable_periods"] == 2
     assert report["skipped_periods"] == [{"signal_date": "2026-02-02", "reason": "missing_or_invalid_price"}]
     first = report["periods"][0]
@@ -404,3 +405,73 @@ def test_us87_nonoverlapping_windows_respect_exit_and_holdout():
     assert len(observations) == 35
     assert all(entry == t + 1 and end == t + 21 and end < 725 for t, entry, end in observations)
     assert all(a[2] == b[1] for a, b in zip(observations, observations[1:]))
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("complete", None),
+        ("no_signal", "missing_signal"),
+        ("missing_reference", "missing_signal_reference_price"),
+        ("wrong_size", "invalid_target_basket"),
+        ("no_turnover", "invalid_turnover"),
+        ("unsettled", "next_open_after_cutoff"),
+        ("wrong_end", "invalid_holding_window"),
+        ("missing_target", "incomplete_target_evidence"),
+    ],
+)
+def test_frozen_reconciliation_preserves_denominator(tmp_path, monkeypatch, case, reason):
+    import json
+
+    from scripts import run_us_x1_3_execution_reconciliation as runner
+
+    days = runner.exchange_sessions("us", "2024-01-02", "2024-02-01")
+    names = [f"S{i}" for i in range(15)]
+    targets = [{"instrument": n, "reference_price": 10} for n in names]
+    weights = dict.fromkeys(names, 1 / 15)
+    row = {"date": days[0], "holding_end_date": days[10], "turnover": 0.5}
+    if case == "wrong_size":
+        weights.pop(names[-1])
+    if case == "missing_reference":
+        targets[0]["reference_price"] = None
+    if case == "no_turnover":
+        row.pop("turnover")
+    if case == "wrong_end":
+        row["holding_end_date"] = days[9]
+    if case == "missing_target":
+        targets.pop()
+    signal = {"signal_date": days[0], "target_weights": weights, "ranked_targets": targets}
+    monkeypatch.setattr(runner, "_usx13_bundle", lambda _, **kwargs: (
+        {"evidence_cutoff": days[11]}, {"signals": [] if case == "no_signal" else [signal]},
+        {"report": [row]},
+    ))
+    for n in names:
+        (tmp_path / f"{n}.json").write_text(json.dumps({
+            "bars": [{"time": d, "close": 10, "open": 10} for d in days],
+        }))
+    periods, _ = runner.build_periods(
+        formal_root=tmp_path, evidence_root=tmp_path, cutoff=days[10 if case == "unsettled" else 11],
+    )
+    result = paired_execution_reconciliation(periods=periods)
+    assert result["scheduled_periods"] == 1
+    if reason:
+        assert result["status"] == "blocked_no_usable_periods"
+        assert result["skipped_periods"] == [{"signal_date": days[0], "reason": reason}]
+    else:
+        assert result["status"] == "paired_reconciliation_complete"
+        assert periods[0]["next_open_exit_date"] == days[11]
+        assert result["usable_periods"] == 1
+    with pytest.raises(ValueError, match="beyond formal"):
+        runner.build_periods(formal_root=tmp_path, evidence_root=tmp_path, cutoff=days[12])
+
+
+def test_reconciliation_rejects_newer_catalog_before_loading_portfolio(tmp_path):
+    import json
+
+    from scripts.run_us_x1_3_execution_reconciliation import build_periods
+
+    (tmp_path / "catalog.json").write_text(json.dumps({"records": [{
+        "model_version_id": "us_x1_3", "manifest_path": "newer/manifest.json",
+    }]}))
+    with pytest.raises(ValueError, match="requires archive"):
+        build_periods(formal_root=tmp_path, evidence_root=tmp_path, expected_bundle="frozen")
