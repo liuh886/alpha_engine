@@ -432,6 +432,7 @@ def build_etf_reference_bundle(
     primary_adapter: MarketDataAdapter | None = None,
     fallback_adapter: MarketDataAdapter | None = None,
     twelve_data_adapter: MarketDataAdapter | None = None,
+    require_yahoo_only: bool = False,
     retry_policy: RetryPolicy | None = None,
 ) -> dict[str, Any]:
     contract_file = Path(contract_path).resolve()
@@ -454,7 +455,11 @@ def build_etf_reference_bundle(
         fallback_adapter = YFinanceAdapter()
     if yahoo_research and fallback_adapter.name != "yfinance":
         raise ETFReferenceBundleError("Yahoo research contract requires the declared Yahoo provider")
-    if twelve_data_adapter is None and os.getenv("TWELVE_DATA_API_TOKEN", "").strip():
+    # Exact research replay accepts only Yahoo for every instrument. An
+    # ambient backup credential must not change that fixed source identity.
+    if require_yahoo_only and (not yahoo_research or twelve_data_adapter is not None):
+        raise ETFReferenceBundleError("Yahoo-only replay requires the research contract without alternate adapters")
+    if not require_yahoo_only and twelve_data_adapter is None and os.getenv("TWELVE_DATA_API_TOKEN", "").strip():
         twelve_data_adapter = TwelveDataAdapter()
 
     # Declared primary first, then the governed Yahoo fallback, then Twelve Data
