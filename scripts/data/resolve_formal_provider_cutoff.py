@@ -349,55 +349,10 @@ def resolve_formal_provider_cutoff(
         "research_only": True,
         "trade_ready": False,
     }
-    # The governed catalog already published this session, which validated member
-    # coverage when it was sealed. Reuse it without any network probe: this keeps
-    # push-triggered refreshes free of vendor availability risk.
-    published_raw = str(published_cutoff or "").strip()
-    coverage_floor = seed
-    if published_raw:
-        published = date.fromisoformat(published_raw).isoformat()
-        if published >= requested:
-            effective_seed = _previous_completed(market_key, requested)
-            published_strategy_cutoffs = {
-                scope_key: {
-                    "strategy_id": str(spec["strategy_id"]),
-                    "model_version_id": str(spec["model_version_id"]),
-                    "contract": str(spec["contract"]),
-                    "required_symbols": sorted(
-                        sym for sym in set(spec["symbols"]) if sym not in terminals
-                    ),
-                    "terminal_excluded_symbols": sorted(set(spec["symbols"]) & terminals),
-                    "watermarks": {},
-                    "failed_symbols": [],
-                    "lagging_symbols": [],
-                    "status": "ready",
-                    "effective_cutoff": requested,
-                    "effective_seed_cutoff": effective_seed,
-                    "blocker": None,
-                }
-                for scope_key, spec in sorted(strategy_specs.items())
-            }
-            return {
-                **base,
-                "status": "current" if published == requested else "delayed",
-                "observed_cutoff": published,
-                "published_cutoff": published,
-                "watermark_source": "published_catalog",
-                "member_watermarks": {},
-                "lagging_symbols": [],
-                "terminal_excluded_symbols": [],
-                "strategy_cutoffs": published_strategy_cutoffs,
-                "effective_cutoff": requested,
-                "effective_seed_cutoff": effective_seed,
-                "blocker": None,
-            }
-        # Legacy callers may still pass a holiday seed. Require coverage back
-        # to the last sealed session when it predates the proposed seed.
-        coverage_floor = min(seed, published)
 
-    base["probe_start"] = coverage_floor
-
-    def _blocked_strategy_cutoffs(blocker_reason: str) -> dict[str, dict[str, Any]]:
+    def _uniform_scopes(
+        blocker_reason: str | None, effective_seed: str | None = None
+    ) -> dict[str, dict[str, Any]]:
         return {
             scope_key: {
                 "strategy_id": str(spec["strategy_id"]),
@@ -410,13 +365,42 @@ def resolve_formal_provider_cutoff(
                 "watermarks": {},
                 "failed_symbols": [],
                 "lagging_symbols": [],
-                "status": "blocked",
-                "effective_cutoff": None,
-                "effective_seed_cutoff": None,
+                "status": "blocked" if blocker_reason else "ready",
+                "effective_cutoff": None if blocker_reason else requested,
+                "effective_seed_cutoff": effective_seed,
                 "blocker": blocker_reason,
             }
             for scope_key, spec in sorted(strategy_specs.items())
         }
+
+    # The governed catalog already published this session, which validated member
+    # coverage when it was sealed. Reuse it without any network probe: this keeps
+    # push-triggered refreshes free of vendor availability risk.
+    published_raw = str(published_cutoff or "").strip()
+    coverage_floor = seed
+    if published_raw:
+        published = date.fromisoformat(published_raw).isoformat()
+        if published >= requested:
+            effective_seed = _previous_completed(market_key, requested)
+            return {
+                **base,
+                "status": "current" if published == requested else "delayed",
+                "observed_cutoff": published,
+                "published_cutoff": published,
+                "watermark_source": "published_catalog",
+                "member_watermarks": {},
+                "lagging_symbols": [],
+                "terminal_excluded_symbols": [],
+                "strategy_cutoffs": _uniform_scopes(None, effective_seed),
+                "effective_cutoff": requested,
+                "effective_seed_cutoff": effective_seed,
+                "blocker": None,
+            }
+        # Legacy callers may still pass a holiday seed. Require coverage back
+        # to the last sealed session when it predates the proposed seed.
+        coverage_floor = min(seed, published)
+
+    base["probe_start"] = coverage_floor
 
     data_router = router or build_hardened_router(market_key)
     response = _fetch_with_retries(
@@ -428,7 +412,7 @@ def resolve_formal_provider_cutoff(
         return {
             **base,
             "status": "blocked",
-            "strategy_cutoffs": _blocked_strategy_cutoffs(reason),
+            "strategy_cutoffs": _uniform_scopes(reason),
             "effective_cutoff": None,
             "effective_seed_cutoff": None,
             "blocker": reason,
@@ -441,22 +425,63 @@ def resolve_formal_provider_cutoff(
         return {
             **base,
             "status": "blocked",
-            "strategy_cutoffs": _blocked_strategy_cutoffs(reason),
+            "strategy_cutoffs": _uniform_scopes(reason),
             "effective_cutoff": None,
             "effective_seed_cutoff": None,
             "blocker": reason,
         }
     observed = pd.Timestamp(dates.max()).tz_localize(None).date().isoformat()
-    if observed < coverage_floor:
+    if observed < coverage_floor or (published_raw and observed < published_raw):
         reason = "provider complete-session watermark regressed behind governed seed"
         return {
             **base,
             "status": "blocked",
             "observed_cutoff": observed,
-            "strategy_cutoffs": _blocked_strategy_cutoffs(reason),
+            "strategy_cutoffs": _uniform_scopes(reason),
             "effective_cutoff": None,
             "effective_seed_cutoff": None,
             "blocker": reason,
+        }
+
+    # A shared benchmark can bound every active US strategy at the exact
+    # already-sealed session. This says nothing about individual equity dates.
+    # Retain the published cutoff and let the usual cache verification run.
+    if (
+        market_key == "us"
+        and observed == published_raw < requested
+        and published_raw == seed == _previous_completed(market_key, requested)
+        and benchmark not in terminals
+        and strategy_specs
+        and all(benchmark in spec["symbols"] for spec in strategy_specs.values())
+    ):
+        lag = f"{benchmark}@{observed}"
+        scopes = _uniform_scopes(f"required strategy benchmark lags requested cutoff: {lag}")
+        effective_seed = _previous_completed(market_key, observed)
+        for scope in scopes.values():
+            scope.update(
+                watermarks={benchmark: observed},
+                lagging_symbols=[lag],
+                effective_cutoff=observed,
+                effective_seed_cutoff=effective_seed,
+            )
+        return {
+            **base,
+            "status": "delayed",
+            "observed_cutoff": observed,
+            "published_cutoff": published_raw,
+            "watermark_source": "published_catalog",
+            "member_probes_skipped": True,
+            "member_watermarks": {},
+            "lagging_symbols": [
+                {"symbol": benchmark, "watermark": observed, "requested": requested}
+            ],
+            "terminal_excluded_symbols": sorted(
+                set(_strategy_probe_symbols(repository_root, market_key)) & terminals
+            ),
+            "strategy_cutoffs": scopes,
+            "effective_cutoff": observed,
+            "effective_seed_cutoff": effective_seed,
+            "blocker": None,
         }
 
     # Strategy-critical members gate the cutoff: blessing a session the
