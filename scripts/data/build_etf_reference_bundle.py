@@ -42,6 +42,7 @@ def main() -> int:
         contract_path=args.contract,
         output_root=args.output_root,
         end=args.end_date,
+        require_yahoo_only=args.require_source_policy == "yahoo_research_v2",
     )
     print(json.dumps(manifest, indent=2, sort_keys=True))
     if manifest.get("strategy_data_ready") is not True:

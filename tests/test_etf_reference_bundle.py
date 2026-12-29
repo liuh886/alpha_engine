@@ -513,3 +513,36 @@ def test_twelve_data_is_not_called_when_primary_and_yahoo_succeed(
     assert manifest["provider_order"] == ["tiingo", "yfinance", "twelve_data"]
     assert set(manifest["selected_providers"].values()) == {"tiingo"}
     assert manifest["professional_source_ready"] is True
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_exact_research_replay_ignores_ambient_backup_without_substitution(
+    tmp_path, monkeypatch, available
+):
+    monkeypatch.setenv("TWELVE_DATA_API_TOKEN", "fixture")
+
+    def unexpected():
+        pytest.fail("Exact Yahoo replay must not instantiate the backup provider")
+
+    monkeypatch.setattr("src.data.etf_reference_bundle.TwelveDataAdapter", unexpected)
+    yahoo = (
+        FakeAdapter("yfinance", _fallback_frames()) if available
+        else FailingAdapter("yfinance", DataFetchError("unavailable"))
+    )
+    result = build_etf_reference_bundle(
+        contract_path=RESEARCH_CONTRACT, output_root=tmp_path,
+        end="2024-03-15", fallback_adapter=yahoo, require_yahoo_only=True,
+    )
+    assert result["provider_order"] == ["yfinance"]
+    assert result["strategy_data_ready"] is available
+    assert result["professional_source_ready"] is False
+    if available:
+        assert set(result["selected_providers"].values()) == {"yfinance"}
+
+
+def test_exact_yahoo_policy_rejects_professional_contract(tmp_path):
+    with pytest.raises(ETFReferenceBundleError, match="Yahoo-only replay"):
+        build_etf_reference_bundle(
+            contract_path=CONTRACT, output_root=tmp_path, require_yahoo_only=True,
+            primary_adapter=FakeAdapter("tiingo", _primary_frames()),
+        )
