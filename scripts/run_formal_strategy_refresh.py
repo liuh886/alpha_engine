@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 import zipfile
 from collections.abc import Mapping, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -351,6 +352,28 @@ def _run_us(
     }
 
 
+def _check_qqq_reference_cutoff(bundle: Path, cutoff: str) -> None:
+    """Distinguish a late ETF close from a failed economic replay."""
+    manifest = load_object(bundle / "bundle_manifest.json")
+    common = manifest.get("common_history_end")
+    if (
+        manifest.get("source_policy") != "yahoo_research_v2"
+        or manifest.get("requested_end") != cutoff
+        or manifest.get("strategy_data_ready") is not True
+        or manifest.get("research_only") is not True
+        or manifest.get("trade_ready") is not False
+        or not isinstance(common, str)
+        or date.fromisoformat(common).isoformat() != common
+        or common > cutoff
+    ):
+        raise ValueError("QQQ reference bundle does not match the planned cutoff or policy")
+    if common < cutoff:
+        raise StrategyRefreshBlocked(
+            "data_blocked",
+            f"QQQ reference closes available through {common}, required {cutoff}",
+        )
+
+
 def _run_qqq(
     *,
     root: Path,
@@ -388,6 +411,7 @@ def _run_qqq(
             ],
             cwd=root,
         )
+        _check_qqq_reference_cutoff(bundle, cutoff)
         _run(
             [
                 sys.executable,
