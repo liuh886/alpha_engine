@@ -1,6 +1,6 @@
 {
-  "built_at": "2026-12-28T19:26:30+00:00",
-  "bundle_id": "0fd1b23284cd8ee093d959d114ded85daab7670134c584a3d6920d7d4395fa2b",
+  "built_at": "2026-12-29T02:36:57+00:00",
+  "bundle_id": "7c378e73751284c2278c4ffb46b79f12589e5325ba77b58e92a7207f4262a5d8",
   "components": [
     {
       "component_id": "corporate_actions.cn_selected_equities_v3",
@@ -250,7 +250,7 @@
         "candidate_observation_start": "2025-06-05",
         "promotion_blocker": null,
         "promotion_eligible": true,
-        "provider_identity_sha256": "ee5ce52039a0956f7f97e46c2335a9b57b3d959c3626c6776900d54c622a2768",
+        "provider_identity_sha256": "1da9f7bc088ebbff4e5d74ed36051e36439e2b6eed29df6ff09920c1da0232dc",
         "requested_cutoff": "2026-12-24",
         "retained_common_history_end": "2026-08-04",
         "source_status": "selected_pool_price_refresh_ready",
@@ -264,7 +264,7 @@
       "invalid_symbols": [],
       "last_date": "2026-12-24",
       "manifest_path": "components/us-selected-pool-prices.json",
-      "manifest_sha256": "a39814a8b76575277fec006ac55053f3cbec323b5841b41f70e51b3d37764943",
+      "manifest_sha256": "252d56784a87e332d293c734f851ae675dbc51f3c5488a42d9fdfc719e88bd36",
       "market": "us",
       "missing_symbols": [],
       "not_yet_applicable_symbols": [],
@@ -326,15 +326,15 @@
   "frontend_indexes": {
     "data_components": {
       "path": "data-components.json",
-      "sha256": "0eb32c2e42b69c28814a5a156095587693bf6f1a5ab01a67bad60c848ffafc5d"
+      "sha256": "5b6d607640bb947a466b478e17ae9b2c6adb67a6fb10aaa0a1fcc94ea48106e7"
     },
     "model_data_readiness": {
       "path": "model-data-readiness.json",
-      "sha256": "efe3b05469bc32d191f196702a88ea481b8723c807f15a29a6aca12737e3f67a"
+      "sha256": "69352d8863f16ce8d0321bd32e71025da29e22c55f3ad2ebb70acb88f0ca9455"
     },
     "training_profiles": {
       "path": "training-profiles.json",
-      "sha256": "6fe396563b11fa04d0ffb530573fd204472532a5b46a0177425e3f47fdd35965"
+      "sha256": "95d5ccb7b7a0d715db20b72e5261e4810321cc25a91d48e4224b0b1514dbe773"
     }
   },
   "research_only": true,
@@ -821,7 +821,7 @@
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ee5ce52039a0956f7f97e46c2335a9b57b3d959c3626c6776900d54c622a2768",
+              "provider_identity_sha256": "1da9f7bc088ebbff4e5d74ed36051e36439e2b6eed29df6ff09920c1da0232dc",
               "requested_cutoff": "2026-12-24",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
@@ -835,7 +835,7 @@
             "invalid_symbols": [],
             "last_date": "2026-12-24",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "a39814a8b76575277fec006ac55053f3cbec323b5841b41f70e51b3d37764943",
+            "manifest_sha256": "252d56784a87e332d293c734f851ae675dbc51f3c5488a42d9fdfc719e88bd36",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -919,7 +919,7 @@
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ee5ce52039a0956f7f97e46c2335a9b57b3d959c3626c6776900d54c622a2768",
+              "provider_identity_sha256": "1da9f7bc088ebbff4e5d74ed36051e36439e2b6eed29df6ff09920c1da0232dc",
               "requested_cutoff": "2026-12-24",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
@@ -933,7 +933,7 @@
             "invalid_symbols": [],
             "last_date": "2026-12-24",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "a39814a8b76575277fec006ac55053f3cbec323b5841b41f70e51b3d37764943",
+            "manifest_sha256": "252d56784a87e332d293c734f851ae675dbc51f3c5488a42d9fdfc719e88bd36",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -1041,7 +1041,7 @@
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ee5ce52039a0956f7f97e46c2335a9b57b3d959c3626c6776900d54c622a2768",
+              "provider_identity_sha256": "1da9f7bc088ebbff4e5d74ed36051e36439e2b6eed29df6ff09920c1da0232dc",
               "requested_cutoff": "2026-12-24",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
@@ -1055,7 +1055,7 @@
             "invalid_symbols": [],
             "last_date": "2026-12-24",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "a39814a8b76575277fec006ac55053f3cbec323b5841b41f70e51b3d37764943",
+            "manifest_sha256": "252d56784a87e332d293c734f851ae675dbc51f3c5488a42d9fdfc719e88bd36",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -1108,7 +1108,7 @@
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ee5ce52039a0956f7f97e46c2335a9b57b3d959c3626c6776900d54c622a2768",
+              "provider_identity_sha256": "1da9f7bc088ebbff4e5d74ed36051e36439e2b6eed29df6ff09920c1da0232dc",
               "requested_cutoff": "2026-12-24",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
@@ -1122,7 +1122,7 @@
             "invalid_symbols": [],
             "last_date": "2026-12-24",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "a39814a8b76575277fec006ac55053f3cbec323b5841b41f70e51b3d37764943",
+            "manifest_sha256": "252d56784a87e332d293c734f851ae675dbc51f3c5488a42d9fdfc719e88bd36",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
