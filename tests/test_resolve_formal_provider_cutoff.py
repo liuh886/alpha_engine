@@ -787,3 +787,103 @@ def test_christmas_reuses_latest_verified_session_without_probing() -> None:
     assert receipt["effective_seed_cutoff"] == "2026-12-23"
     assert receipt["watermark_source"] == "published_catalog"
     assert not router.requests
+
+
+def test_us_benchmark_at_sealed_seed_does_not_probe_or_certify_members() -> None:
+    router = FakeRouter(_frame("2026-12-24", "2026-12-29"))
+    receipt = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-12-28",
+        seed_cutoff="2026-12-24",
+        published_cutoff="2026-12-24",
+        router=router,  # type: ignore[arg-type]
+    )
+    assert [r["symbol"] for r in router.requests] == ["QQQ"]
+    assert receipt["status"] == "delayed"
+    assert receipt["effective_cutoff"] == receipt["observed_cutoff"] == "2026-12-24"
+    assert receipt["effective_seed_cutoff"] == "2026-12-23"
+    assert receipt["member_probes_skipped"] and not receipt["member_watermarks"]
+    assert receipt["lagging_symbols"] == [
+        {"symbol": "QQQ", "watermark": "2026-12-24", "requested": "2026-12-28"}
+    ]
+    scopes = receipt["strategy_cutoffs"]
+    assert set(scopes) == {"qqq_rotation", "us_x1_3"}
+    for row in scopes.values():
+        assert row["status"] == "blocked" and row["blocker"]
+        assert row["effective_cutoff"] == "2026-12-24"
+        assert row["watermarks"] == {"QQQ": "2026-12-24"}
+        assert row["lagging_symbols"] == ["QQQ@2026-12-24"]
+        assert not row["failed_symbols"] and len(row["required_symbols"]) > 1
+
+
+@pytest.mark.parametrize("scope_mode", ["other_benchmark", "empty", "no_seal", "older_seed"])
+def test_lagging_benchmark_alone_cannot_shortcut_independent_contracts(
+    monkeypatch: pytest.MonkeyPatch, scope_mode: str
+) -> None:
+    if scope_mode in {"other_benchmark", "empty"}:
+        specs = {}
+        if scope_mode == "other_benchmark":
+            specs["other"] = dict(
+                strategy_id="other", model_version_id="x", contract="test", symbols=["AAPL"]
+            )
+        monkeypatch.setattr(module, "_strategy_scope_specs", lambda *args: specs)
+
+    class SeparateWatermarks(FakeRouter):
+        def fetch_daily_bars(self, **kwargs) -> RouterResponse:
+            self.frame = _frame("2026-12-24" if kwargs["symbol"] == "QQQ" else "2026-12-28")
+            return super().fetch_daily_bars(**kwargs)
+
+    router = SeparateWatermarks(None)
+    receipt = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-12-28",
+        seed_cutoff="2026-12-23" if scope_mode == "older_seed" else "2026-12-24",
+        published_cutoff=None if scope_mode == "no_seal" else "2026-12-24",
+        router=router,  # type: ignore[arg-type]
+    )
+    assert len(router.requests) > 80 and not receipt.get("member_probes_skipped")
+    assert receipt["effective_cutoff"] == "2026-12-24"
+    assert receipt["member_watermarks"]["AAPL"] == "2026-12-28"
+    if scope_mode == "other_benchmark":
+        assert receipt["strategy_cutoffs"]["other"]["status"] == "ready"
+
+
+def test_provider_before_last_publication_is_blocked_even_with_an_older_seed() -> None:
+    router = FakeRouter(_frame("2026-12-23"))
+    receipt = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-12-28",
+        seed_cutoff="2026-12-23",
+        published_cutoff="2026-12-24",
+        router=router,  # type: ignore[arg-type]
+    )
+    assert receipt["status"] == "blocked" and receipt["effective_cutoff"] is None
+    assert all(s["status"] == "blocked" for s in receipt["strategy_cutoffs"].values())
+    assert len(router.requests) == 1
+
+
+def test_benchmark_lag_during_a_multi_session_backfill_still_probes_members() -> None:
+    router = FakeRouter(_frame("2026-12-23"))
+    receipt = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-12-28",
+        seed_cutoff="2026-12-23",
+        published_cutoff="2026-12-23",
+        router=router,  # type: ignore[arg-type]
+    )
+    assert len(router.requests) > 80 and not receipt.get("member_probes_skipped")
+    assert receipt["status"] == "delayed" and receipt["member_watermarks"]
+
+
+def test_current_benchmark_does_not_assert_stock_coverage_without_probing() -> None:
+    router = FakeRouter(_frame("2026-12-28"))
+    receipt = resolve_formal_provider_cutoff(
+        market="us",
+        requested_cutoff="2026-12-28",
+        seed_cutoff="2026-12-24",
+        published_cutoff="2026-12-24",
+        router=router,  # type: ignore[arg-type]
+    )
+    assert len(router.requests) > 80 and not receipt.get("member_probes_skipped")
+    assert receipt["status"] == "current"
+    assert all(s["status"] == "ready" for s in receipt["strategy_cutoffs"].values())
