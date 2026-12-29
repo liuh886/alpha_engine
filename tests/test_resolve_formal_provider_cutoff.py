@@ -887,3 +887,49 @@ def test_current_benchmark_does_not_assert_stock_coverage_without_probing() -> N
     assert len(router.requests) > 80 and not receipt.get("member_probes_skipped")
     assert receipt["status"] == "current"
     assert all(s["status"] == "ready" for s in receipt["strategy_cutoffs"].values())
+
+
+@pytest.mark.parametrize("scenario", ["sealed", "current", "regressed", "backfill", "unsealed"])
+def test_cn_member_probe_shortcut_only_retains_a_sealed_prior_session(
+    scenario: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    members = ["002156", "002281", "002463", "002594", "515180"]
+    monkeypatch.setattr(module, "_strategy_probe_symbols", lambda *_: members)
+
+    class Probe(FakeRouter):
+        def fetch_daily_bars(self, *, symbol: str, **kwargs):
+            date = "2026-12-29"
+            if scenario == "regressed" and symbol == members[0]:
+                date = "2026-12-25"
+            if scenario != "current" and symbol == members[1]:
+                date = "2026-12-28"
+            self.frame = _frame(date)
+            return super().fetch_daily_bars(symbol=symbol, **kwargs)
+
+    router = Probe(None)
+    r = resolve_formal_provider_cutoff(
+        market="cn",
+        requested_cutoff="2026-12-29",
+        seed_cutoff="2026-12-25" if scenario == "backfill" else "2026-12-28",
+        published_cutoff=None if scenario == "unsealed" else "2026-12-28",
+        router=router,  # type: ignore[arg-type]
+    )
+    if scenario == "sealed":
+        assert [x["symbol"] for x in router.requests] == ["000300", *members[:2]]
+        assert r["status"] == "delayed"
+        assert r["effective_cutoff"] == r["published_cutoff"] == "2026-12-28"
+        assert r["effective_seed_cutoff"] == "2026-12-25"
+        assert r["member_probes_skipped"] and r["unprobed_symbols"] == members[2:]
+        assert r["member_watermarks"] == {"002156": "2026-12-29", "002281": "2026-12-28"}
+        assert r["lagging_symbols"] == [
+            {"symbol": "002281", "watermark": "2026-12-28", "requested": "2026-12-29"}
+        ]
+    else:
+        assert len(router.requests) == len(members) + 1
+        assert not r.get("member_probes_skipped")
+        if scenario == "regressed":
+            assert r["status"] == "blocked" and r["effective_cutoff"] is None
+        elif scenario == "current":
+            assert r["status"] == "current" and r["effective_cutoff"] == "2026-12-29"
+        else:
+            assert r["status"] == "delayed"
