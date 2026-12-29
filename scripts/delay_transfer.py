@@ -33,6 +33,7 @@ STATE_PIN = "961db06eaa6a77557243f83c20b935657c1d02194910562c294a512e342b27e0"
 PEER_PIN = "400ff45ab248a1c18546b48b1081d620b53a393a0be3807a462de248d54fb098"
 TIMING_PIN = "fc41a12b9f719f511c2d1910358bb4a2811e8644e03d3cf9eb51f826986c0b1c"
 ASYMMETRY_PIN = "0cabec7af71a32d465222c50152fcf48faee42d2d37437bf00b2fc5034d23273"
+GAP_PIN = "f70cbdc38a45db4c1fca29908237ae69e987b67907354fa42757d36758b0bc3c"
 TEST_START = "2023-01-01"
 
 
@@ -106,6 +107,29 @@ def book_size(history, signal, market):
         return prior[0] if prior else np.nan
     prior = report_at(history, signal)
     return prior[1] if prior else np.nan
+
+
+def gap_reversal(closes, opens, volumes):
+    """Count same-session reversals, with two marginal rates as controls."""
+    checked(
+        len(closes) == 21
+        and closes.index.is_unique
+        and closes.index.is_monotonic_increasing
+        and closes.columns.is_unique
+        and all(
+            frame.index.equals(closes.index) and frame.columns.equals(closes.columns)
+            for frame in (opens, volumes)
+        ),
+        "Misaligned gap history",
+    )
+    good = pd.concat(
+        [((f > 0) & np.isfinite(f)).all() for f in (closes, opens, volumes)], axis=1
+    ).all(axis=1)
+    opening = opens.loc[:, good].iloc[1:]
+    up = opening.gt(closes.loc[:, good].shift(1).iloc[1:])
+    down = closes.loc[:, good].iloc[1:].lt(opening)
+    margins = pd.DataFrame({"up_gap": up.mean(), "down_day": down.mean()})
+    return (up & down).mean(), good, margins
 
 
 def volume_surprise(history, volume):
@@ -219,6 +243,7 @@ class ControlledForecast:
             return None
         exposure = None
         timing = None
+        margins = None
         conditional = self.column == "risk.state_residual_volatility"
         peer = self.column == "filing.peer_profitability"
         cash = self.column == "filing.annual_cash_backing"
@@ -255,6 +280,9 @@ class ControlledForecast:
             scores = (
                 state_scores(exposure, ref.close.tail(61), audit) if conditional else exposure.gamma
             )
+        elif self.column == "reversal.gap_up_down_day20":
+            history = closes.tail(21)
+            scores, good, margins = gap_reversal(history, opens.tail(21), volumes.tail(21))
         else:
             checked(self.column == "volume.return_surprise_corr20", "Unexpected controlled factor")
             history = closes.tail(40)
@@ -294,6 +322,8 @@ class ControlledForecast:
             controls[str(horizon)] = (
                 history.loc[d, ids] / history.iloc[-horizon - 1].loc[ids] - 1
             ).rank(pct=True)
+        if margins is not None:
+            controls = controls.join(margins.loc[ids].rank(pct=True))
         if cash:
             controls["roa"] = timing.loc[ids, "roa"].rank(pct=True)
         elif timing is not None:
@@ -543,6 +573,7 @@ def study(path, sample, protocol, *, cash_source=None):
     predictor_class = {
         PIN: DelayForecast,
         VOLUME_PIN: ControlledForecast,
+        GAP_PIN: ControlledForecast,
         ASYMMETRY_PIN: ControlledForecast,
         TIMING_PIN: ControlledForecast,
         PEER_PIN: ControlledForecast,
@@ -558,7 +589,7 @@ def study(path, sample, protocol, *, cash_source=None):
     scheduled = sum(d >= TEST_START for d in ledger)
     coverage = len(labels) / scheduled
     pin = protocol_sha256(protocol)
-    reserved = {STATE_PIN: 1, JOINT_PIN: 2}.get(pin, 0)
+    reserved = {STATE_PIN: 1, JOINT_PIN: 2, GAP_PIN: 1}.get(pin, 0)
     reports, family = evaluate(spec, panels, labels, mom, bench, diagnostics, reserved=reserved)
     if pin == JOINT_PIN:
         from scripts.annual_cash import paired_increment
@@ -597,39 +628,8 @@ def study(path, sample, protocol, *, cash_source=None):
     )
 
 
-def run(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
-    _run(protocol, inputs, target, PIN)
-
-
-def run_volume(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
-    _run(protocol, inputs, target, VOLUME_PIN)
-
-
-def run_asymmetry(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
-    _run(protocol, inputs, target, ASYMMETRY_PIN)
-
-
-def run_timing(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
-    _run(protocol, inputs, target, TIMING_PIN)
-
-
-def run_peer(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
-    _run(protocol, inputs, target, PEER_PIN)
-
-
-def run_state(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
-    _run(protocol, inputs, target, STATE_PIN)
-
-
-def run_cash(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
-    _run(protocol, inputs, target, CASH_PIN)
-
-
-def run_joint(protocol: dict, inputs: dict[str, Path], target: Path) -> None:
-    _run(protocol, inputs, target, JOINT_PIN)
-
-
-def _run(protocol, inputs, target, pin):
+def run(protocol: dict, inputs: dict[str, Path], target: Path, *, pin: str) -> None:
+    """Use the pin bound by the packaged study, never a digest supplied by data."""
     frozen = validate_research_protocol(protocol)
     checked(protocol_sha256(frozen) == pin, "Protocol mismatch")
     keys = [k for k in ("sample", "replication") if k in frozen]

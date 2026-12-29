@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date
+from functools import partial
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -568,26 +569,24 @@ def paired_studies():
     # Imports are lazy: the standalone Colab worker must verify runtime.zip first.
     from scripts import delay_transfer as dt, volatility_transfer as risk
 
+    def directional(key, protocol_id, pin):
+        return PairedStudy(key, protocol_id, pin, partial(dt.run, pin=pin))
+
     return {
         "volatility_transfer": PairedStudy(
             "risk", "volatility_persistence_20d_v1_20261227", risk.PIN, risk.run
         ),
-        "delay_transfer": PairedStudy("delay", "cross_sectional_delay_v1_20261228", dt.PIN, dt.run),
-        "volume_surprise": PairedStudy(
-            "volume", "volume_surprise_v1_20261228", dt.VOLUME_PIN, dt.run_volume
+        "delay_transfer": directional("delay", "cross_sectional_delay_v1_20261228", dt.PIN),
+        "volume_surprise": directional("volume", "volume_surprise_v1_20261228", dt.VOLUME_PIN),
+        "market_asymmetry": directional(
+            "asymmetry", "market_asymmetry_v1_20261228", dt.ASYMMETRY_PIN
         ),
-        "market_asymmetry": PairedStudy(
-            "asymmetry", "market_asymmetry_v1_20261228", dt.ASYMMETRY_PIN, dt.run_asymmetry
-        ),
-        "filing_timeliness": PairedStudy(
-            "timing", "filing_timeliness_v1_20261228", dt.TIMING_PIN, dt.run_timing
-        ),
-        "peer_profit": PairedStudy("peer", "peer_profit_v1_20261228", dt.PEER_PIN, dt.run_peer),
-        "volatility_state": PairedStudy(
-            "state", "volatility_state_v1_20261228", dt.STATE_PIN, dt.run_state
-        ),
-        "joint_cash": PairedStudy("joint", "joint_cash_v1_20261229", dt.JOINT_PIN, dt.run_joint),
-        "annual_cash": PairedStudy("cash", "annual_cash_v1_20261228", dt.CASH_PIN, dt.run_cash),
+        "filing_timeliness": directional("timing", "filing_timeliness_v1_20261228", dt.TIMING_PIN),
+        "peer_profit": directional("peer", "peer_profit_v1_20261228", dt.PEER_PIN),
+        "volatility_state": directional("state", "volatility_state_v1_20261228", dt.STATE_PIN),
+        "joint_cash": directional("joint", "joint_cash_v1_20261229", dt.JOINT_PIN),
+        "annual_cash": directional("cash", "annual_cash_v1_20261228", dt.CASH_PIN),
+        "gap_reversal": directional("gap", "gap_reversal_v1_20261229", dt.GAP_PIN),
     }
 
 

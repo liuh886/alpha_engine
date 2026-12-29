@@ -22,11 +22,11 @@ def test_frozen_pair_and_supplement_required(tmp_path):
     assert cfg["sample"]["end"] < "2026-11-20"
     assert cfg["candidate_factors"] == ["joint.price_ridge", cfg["primary_model"]]
     with pytest.raises(ValueError, match="Protocol mismatch"):
-        dt.run_joint(cfg, {"us": None}, tmp_path / "out")
+        paired_studies()["joint_cash"].transfer(cfg, {"us": None}, tmp_path / "out")
     with pytest.raises(ValueError, match="Protocol mismatch"):
-        dt.run_cash(cfg, {"us": None, "cash": None}, tmp_path / "out")
+        paired_studies()["annual_cash"].transfer(cfg, {"us": None, "cash": None}, tmp_path / "out")
     with pytest.raises(ValueError, match="Protocol mismatch"):
-        dt.run_joint(
+        paired_studies()["joint_cash"].transfer(
             dict(cfg, primary_model=cfg["candidate_factors"][0]),
             {"us": None, "cash": None},
             tmp_path / "out",
