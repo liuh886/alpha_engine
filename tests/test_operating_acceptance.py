@@ -60,6 +60,56 @@ def test_calendar_holiday_does_not_create_a_fake_gap(tmp_path):
     assert [row["session"] for row in report["markets"]["us"]["sessions"]] == ["2026-07-02", "2026-07-06"]
 
 
+def test_legacy_christmas_request_is_visible_without_credit_or_a_cross_market_failure(tmp_path):
+    from datetime import datetime, timezone
+
+    path = _observation(tmp_path, 1, "2026-12-25")
+    row = json.loads(path.read_bytes())
+    row["expected_cutoffs"]["cn"] = "2026-12-25"
+    row["actual_cutoffs"] = {"us": "2026-12-24", "cn": "2026-12-25"}
+    path.write_text(json.dumps(row))
+    before = path.read_bytes()
+    now = datetime(2026, 12, 28, 17, 18, tzinfo=timezone.utc)
+    report = build_acceptance_report(tmp_path, now_utc=now)
+    us = report["markets"]["us"]
+    assert us["through"] == "2026-12-24"
+    assert us["sessions"] == []
+    assert us["observed_sessions"] == us["qualified_sessions"] == 0
+    assert us["excluded_non_session_attempts"] == [{
+        "run_attempt": "1:1", "expected_cutoff": "2026-12-25",
+        "actual_cutoff": "2026-12-24", "reason": "exchange_closed",
+    }]
+    assert report["observation_count"] == 1
+    cn = report["markets"]["cn"]
+    assert cn["observed_sessions"] == 1 and cn["sessions"][-1]["status"] == "missing"
+    assert "excluded_non_session_attempts" not in cn
+    assert path.read_bytes() == before
+    _observation(tmp_path, 2, "2026-12-24")
+    replay = build_acceptance_report(tmp_path, now_utc=now)["markets"]["us"]
+    assert replay["sessions"][0]["run_attempts"] == ["2:1"]
+    with pytest.raises(ValueError, match="exceeds requested"):
+        build_acceptance_report(tmp_path, through="2026-12-24", now_utc=now)
+
+
+@pytest.mark.parametrize(("expected", "actual", "error"), [
+    ("2026-12-28", "2026-12-24", "exceeds requested"),  # still trading
+    ("2027-01-01", "2026-12-24", "exceeds requested"),  # future holiday
+    ("2026-12-25", "2026-12-25", "invalid actual"),     # invented holiday bar
+    ("2026-12-23", "2026-12-24", "invalid actual"),
+    ("2026-12-24", "2026-12-28", "invalid actual"),     # future observation
+])
+def test_legacy_request_does_not_admit_unclosed_or_fabricated_bars(tmp_path, expected, actual, error):
+    from datetime import datetime, timezone
+
+    path = _observation(tmp_path, 1, expected)
+    row = json.loads(path.read_bytes())
+    row["actual_cutoffs"]["us"] = actual
+    path.write_text(json.dumps(row))
+    now = datetime(2026, 12, 28, 17, 18, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match=error):
+        build_acceptance_report(tmp_path, now_utc=now)
+
+
 @pytest.mark.parametrize("scenario", ["missing_latest", "expired_latest", "bad_hash", "unsafe_member"])
 def test_remote_collection_never_falls_back_or_accepts_unbound_archives(tmp_path, monkeypatch, scenario):
     import io

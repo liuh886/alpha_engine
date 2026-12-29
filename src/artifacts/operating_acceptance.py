@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from src.artifacts.operating_review_declarations import verify_declaration_bindings
-from src.research.market_session_clock import completed_market_date, exchange_sessions
+from src.research.market_session_clock import (
+    EXCHANGE_CALENDAR_IDS,
+    completed_market_date,
+    exchange_calendar,
+    exchange_sessions,
+)
 
 
 def validate_final_actions_metadata(row: dict[str, Any], metadata: dict[str, Any]) -> None:
@@ -394,7 +399,13 @@ def _review_strategies(row: dict[str, Any], review: dict[str, Any], root: Path) 
     return verified_due
 
 
-def build_acceptance_report(input_root: Path, *, declarations: Path | None = None, through: str | None = None) -> dict[str, Any]:
+def build_acceptance_report(
+    input_root: Path, *, declarations: Path | None = None, through: str | None = None,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    now = now_utc or datetime.now(timezone.utc)
+    if now.utcoffset() is None:
+        raise ValueError("operating capture time must be timezone-aware")
     reviews = json.loads(declarations.read_text(encoding="utf-8")) if declarations else {}
     observations = []
     identities = set()
@@ -431,10 +442,34 @@ def build_acceptance_report(input_root: Path, *, declarations: Path | None = Non
     for market in ("us", "cn"):
         dated = [row for row in observations if row.get("expected_cutoffs", {}).get(market)]
         dates = sorted({row["expected_cutoffs"][market] for row in dated})
-        end = completed_market_date(market, through or datetime.now(timezone.utc).date().isoformat())
-        if dates and dates[-1] > end:
-            raise ValueError(f"observation exceeds requested completed cutoff: {market}")
-        sessions = exchange_sessions(market, dates[0], end) if dates else []
+        calendar = exchange_calendar(EXCHANGE_CALENDAR_IDS[market])
+        today = now.astimezone(calendar.tz).date().isoformat()
+        requested = min(date.fromisoformat(through).isoformat(), today) if through else today
+        end = completed_market_date(market, requested, now_utc=now)
+        # Earlier weekday-based runs can request a closed exchange date. Keep
+        # these attempts visible without giving credit to any adjacent session.
+        excluded = []
+        for attempt in dated:
+            expected = attempt["expected_cutoffs"][market]
+            actual = attempt.get("actual_cutoffs", {}).get(market)
+            if date.fromisoformat(expected).isoformat() != expected:
+                raise ValueError(f"invalid expected cutoff: {market}")
+            closed = not calendar.is_session(expected)
+            if expected > requested or (expected > end and not closed):
+                raise ValueError(f"observation exceeds requested completed cutoff: {market}")
+            if actual and (
+                date.fromisoformat(actual).isoformat() != actual
+                or actual > min(end, expected)
+                or not calendar.is_session(actual)
+            ):
+                raise ValueError(f"invalid actual completed cutoff: {market}")
+            if closed:
+                excluded.append({
+                    "run_attempt": f"{attempt['run_id']}:{attempt['run_attempt']}",
+                    "expected_cutoff": expected, "actual_cutoff": actual,
+                    "reason": "exchange_closed",
+                })
+        sessions = exchange_sessions(market, dates[0], end) if dates and dates[0] <= end else []
         records = []
         for session in sessions:
             attempts = [row for row in dated if row["expected_cutoffs"][market] == session]
@@ -455,6 +490,8 @@ def build_acceptance_report(input_root: Path, *, declarations: Path | None = Non
         required_due = {strategy for row in reviewed_window for strategy in row.get("active_strategy_ids", [])}
         covered_due = {strategy for row in reviewed_window for strategy in row.get("verified_due_cycle_strategy_ids", [])}
         markets[market] = {"through": end, "observed_sessions": sum(bool(row["observed_attempts"]) for row in records), "qualified_sessions": sum(row["status"] == "qualified" for row in records), "consecutive_qualified_sessions": consecutive, "missing_due_cycle_strategy_ids": sorted(required_due - covered_due), "twenty_session_evidence_complete": consecutive >= 20 and bool(required_due) and required_due <= covered_due, "sessions": records}
+        if excluded:
+            markets[market]["excluded_non_session_attempts"] = excluded
     return {
         "schema_version": "operating_acceptance_report_v1", "scope": "existing_strategy_operating_evidence",
         "observation_count": len(observations), "markets": markets,
