@@ -1,3 +1,4 @@
+import { ReplayCaveat } from './ReplayCaveat';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -152,6 +153,7 @@ export function ExcessPanel({ rows, loading, missing = [] }: { rows: ModelRankin
         </button>)}
       </div>
     </div>
+    {!loading && active.some(row => row.modelVersionId === 'us_x1_3') && <ReplayCaveat />}
     {!loading && missing.length > 0 && <p role="status" className="mb-3 text-sm text-amber-300">History unavailable for {missing.join(', ')}.</p>}
     {loading ? <p role="status">Reading historical evidence…</p> : !active.length ? <p>No active strategy histories available.</p>
       : period === 'monthly' ? <MonthGrid rows={active} /> : <Paths rows={active} period={period} />}

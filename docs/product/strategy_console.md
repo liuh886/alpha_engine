@@ -30,6 +30,42 @@ These are targets, not measured usage.
 | 2 | Incremental data and read-only API | Exact cutoff, lifecycle exclusions, fresh authenticated read and failure isolation |
 | 1 | Console | Explain an existing result with dates, benchmark and uncertainty. No browser-triggered experiments |
 
+### Decision review · 2026-12-29
+
+For the next ten engineering days, prioritize one question. Does the existing
+US x1.3 selection add value over simple 20-session momentum when both portfolios
+can be formed at signal time and measured at the next open? Keep CN130 as the
+unchanged replication track. Keep daily operations running. Defer new feature
+sweeps, model tuning and additional Console views.
+
+* Research (7 days). Start with an eligibility audit. On the 2026-11-19
+  US x1.3 archive, 37 of 67 mature signal dates from 2024-01-31 through
+  2026-10-23 contain a positive target without a reference price. The
+  2026-12-24 archive has 39 such dates on the same grid. Inspect each vintage
+  separately. The historical evaluator redistributes missing forward returns
+  across surviving names while charging turnover on intended weights. Preserve
+  those traces. Do not use them to certify executable performance.
+* First deliverable is a separately identified, frozen comparison. Require
+  signal-time lifecycle, valid lookback and sector eligibility before ranking.
+  Never use future quote availability to choose replacements. Fail an
+  unfillable rebalance, record missing exits and gaps, and explain every
+  difference between charged and held weights. Compare with the same 15-name,
+  four-per-sector mandate, the same opening prices and symmetric costs. Keep
+  QQQ separate. Stop if coverage or reconstruction fails. A retrospective
+  survivor only earns consideration for a new prospective test.
+* Operations (2 days). Record time of availability, missed observations and
+  the market affected. Prioritize issues that lose prospective evidence or
+  misrepresent results. No backdated credit.
+* Console (1 day). Identify the limitations of the affected trace wherever
+  compared. Avoid new performance claims. Review time spent, usable paired
+  windows and the decision changed at the end of this cycle.
+
+The reserved US87 interval contains at most three non-overlapping 20-session
+open-to-open outcomes with both signal and exit inside the interval, and at
+most two with a signal on or after protocol registration. These are calendar
+bounds. Keep the seal and all rejection rules intact. Do not count overlapping
+observations as independent confirmations.
+
 Today compares historical results over one month, three months or one year.
 Require full horizon coverage and a benchmark wealth observation on every
 strategy date. Exclude frozen traces from this comparison and retain them in
