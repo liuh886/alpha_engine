@@ -61,7 +61,7 @@ The YAML refers to the canonical gate profile
 
 - It does not initialize Qlib.
 - It does not train or score a model.
-- It does not call `run_cn_10d_validation.py`.
+- Use the market-specific feature validation entry point. Window overrides belong in the YAML contract.
 - It does not call `run_cn_feature_quality_validation.py`.
 - It does not copy evidence from another experiment.
 - It does not produce `data_readiness.json`,

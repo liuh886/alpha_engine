@@ -8,7 +8,9 @@ prepare/execute/failure-record flow parameterized by market.
 
 from __future__ import annotations
 
+import argparse
 import json
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
@@ -107,3 +109,34 @@ def run_feature_quality_validation(
             exc=exc,
         )
         raise
+
+
+def validation_cli(run: Callable[..., dict[str, Any]], default_spec: Path, description: str | None) -> None:
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--spec", type=Path, default=default_spec)
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="Optional parent directory for the experiment run directory.",
+    )
+    parser.add_argument(
+        "--provider-uri",
+        type=Path,
+        default=None,
+        help="Optional Qlib provider URI. Defaults to <root>/data/watchlist.",
+    )
+    args = parser.parse_args()
+    print(
+        json.dumps(
+            run(
+                args.root,
+                spec_path=args.spec,
+                output_dir=args.output_dir,
+                provider_uri=args.provider_uri,
+            ),
+            indent=2,
+            default=str,
+        )
+    )

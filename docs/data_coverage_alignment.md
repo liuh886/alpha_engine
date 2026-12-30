@@ -80,16 +80,11 @@ symbols:
 
 ## Integration Points
 
-### `scripts/check_multi_market_data_readiness.py`
+### US and CN feature validation
 
-Runs both US and CN markets through alignment. With `--alignment-mode auto`,
-each market independently discovers its optimal start.
-
-### `scripts/run_cn_10d_validation.py`
-
-When auto alignment passes, uses the aligned `train_start` for rolling window
-generation. When it fails, writes `cn_validation_skipped.json` with the reason
-and alignment details.
+Both market entry points use the YAML research spec for the requested
+window and alignment mode. The shared runner records validation failures
+without overwriting a more specific failure from the adapter.
 
 ### `scripts/run_best_blend_universe_robustness.py`
 
@@ -162,14 +157,9 @@ coverage. No further blend tuning or trade-ready claim is supported.
 ## CLI Usage
 
 ```bash
-# Strict mode (default) — uses requested train_start unchanged
-python scripts/check_multi_market_data_readiness.py --train-start 2021-01-01
-
-# Auto mode — discovers earliest viable start
-python scripts/check_multi_market_data_readiness.py --train-start 2021-01-01 --alignment-mode auto
-
-# CN validation with auto alignment
-python scripts/run_cn_10d_validation.py --alignment-mode auto
+# Select a market-specific YAML contract from the repository root
+python -m scripts.run_cn_feature_quality_validation --spec configs/research_paradigms/cn_10d_csi300_baseline.yaml
+python -m scripts.run_us_feature_quality_validation --spec configs/research_paradigms/us_10d_qqq_baseline.yaml
 
 # Universe robustness with auto alignment
 python scripts/run_best_blend_universe_robustness.py --alignment-mode auto
