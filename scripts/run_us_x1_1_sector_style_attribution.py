@@ -23,6 +23,7 @@ from src.research.us87_sector_style import (
     style_coverage,
 )
 from src.research.us_qlib_execution_adapter import QlibUSExecutionRuntime
+from src.research.us_ranker_portfolio import historical_period
 
 WINDOWS = ("2024H1", "2024H2", "2025H1", "2025H2")
 SCORE_SHA = {
@@ -316,12 +317,8 @@ def _sector_cap_evaluate(
         base.loc[ranked.head(15)["instrument"].astype(str)] = 1 / 15
         target_series = cap_sector_weights(base, sectors, SECTOR_CAP)
         target = {str(name): float(weight) for name, weight in target_series.items() if weight > 0}
-        names = sorted(set(holdings) | set(target))
-        turnover = sum(abs(target.get(name, 0) - holdings.get(name, 0)) for name in names) / 2
-        cost = turnover * cost_bps / 10_000
-        effective = phase_a._effective_return_weights(target, returns.get(date, {}))
-        gross = sum(weight * returns[date][name] for name, weight in effective.items())
-        net = gross - cost
+        period = historical_period(holdings, target, returns.get(date, {}), cost_bps)
+        turnover, cost, net = period.turnover, period.cost, period.net_return
         qqq_return = float(benchmark.get(date, 0.0))
         nav.append(nav[-1] * (1 + net))
         qqq_nav.append(qqq_nav[-1] * (1 + qqq_return))

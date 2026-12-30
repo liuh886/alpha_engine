@@ -300,3 +300,21 @@ def test_insufficient_active_baskets_fails_closed(monkeypatch, tmp_path: Path) -
     assert payload["decision"] == "live_fundamental_validation_blocked"
     assert payload["factor_applicability"]["active_basket_count"] == 4
     assert payload["trade_ready"] is False
+
+
+def test_applicability_preserves_each_pool_contract(tmp_path: Path) -> None:
+    from src.research import selected_us_fundamental_validation as selected
+
+    for module in (live, selected):
+        directory = tmp_path / module.__name__
+        directory.mkdir()
+        pool = yaml.safe_load(module.POOL.read_bytes())
+        names = {s for basket in pool["baskets"].values() for s in basket["symbols"]}
+        rows = [{"symbol": s, "factor_ready": True} for s in names | {"UNKNOWN"}]
+        (directory / "coverage_report.json").write_text(json.dumps({"rows": rows}), encoding="utf-8")
+        result = module._build_factor_applicability(directory)
+        assert set(result["factor_eligible_symbols"]) == names
+        if module is selected:
+            assert result["pool_id"] == pool["pool_id"]
+        else:
+            assert "pool_id" not in result

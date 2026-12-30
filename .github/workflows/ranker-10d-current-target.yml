@@ -16,6 +16,7 @@ on:
       - "scripts/data/refresh_selected_pool_prices_v2.py"
       - "src/research/ranker_current_target.py"
       - "src/research/us_x1_3_current_target.py"
+      - "src/research/us_ranker_portfolio.py"
       - "src/research/cn_x1_2_current_target.py"
       - "src/research/cn_x1_2_prospective.py"
       - "src/artifacts/strategy_signal_ledger.py"
@@ -55,6 +56,7 @@ jobs:
           uv run ruff check \
             scripts/run_ranker_current_target.py \
             src/research/ranker_current_target.py \
+            src/research/us_ranker_portfolio.py \
             src/research/us_x1_3_current_target.py \
             src/research/cn_x1_2_current_target.py \
             src/governance/strategy_runtime_capabilities.py \

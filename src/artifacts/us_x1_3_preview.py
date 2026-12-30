@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-import scripts.run_us_x1_1_rank_aware_sector_cap as sector_cap
+from src.research import us_ranker_portfolio as portfolio_rules
 from src.artifacts.model_run_exporter import RunExportPlan, SectionPlan
 from src.data.market_provider import load_provider_manifest
 from src.factors.model_contract import resolve_model_factor_inputs
@@ -369,7 +369,7 @@ def _fit_window(
         raise USX13PreviewError(
             f"US x1.3 QQQ benchmark return is missing for {missing_benchmark[:5]}"
         )
-    result, periods, contributions, selections, _ = sector_cap._evaluate(
+    result, periods, contributions, selections, _ = portfolio_rules.evaluate_historical(
         scores.reset_index(),
         return_lookup,
         benchmark,

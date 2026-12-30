@@ -55,6 +55,7 @@ on:
       - "src/research/universe_robustness.py"
       - "src/research/us_qlib_execution_adapter.py"
       - "src/research/us_x1_3_current_target.py"
+      - "src/research/us_ranker_portfolio.py"
       - "src/research/v4_33_ma200_ma20_vix_release.py"
       - "src/research/xgb_native_calibration.py"
       - "src/research/xgb_ranker_explainability.py"
@@ -65,7 +66,6 @@ on:
       - "scripts/build_us_x1_3_preview.py"
       - "scripts/build_cn_x1_2_prospective_ledger.py"
       - "scripts/run_ranker_current_target.py"
-      - "scripts/run_us_x1_1_rank_aware_sector_cap.py"
       - "scripts/run_cn130_ranking_batch.py"
       - "scripts/promote_cn_x1_1_formal.py"
       - "scripts/byd_formal_publication_common.py"
@@ -244,6 +244,7 @@ jobs:
             src/data/governed_actions_artifact.py \
             src/data/model_data_bundle.py \
             src/data/selected_pool_price_publication.py \
+            src/research/us_ranker_portfolio.py \
             src/research/us_x1_3_current_target.py \
             src/research/cn_x1_2_prospective.py \
             src/research/cn_x1_2_current_target.py \
@@ -359,6 +360,7 @@ jobs:
             src/research/cn_x1_2_prospective.py \
             src/research/cn_x1_2_current_target.py \
             src/research/ranker_current_target.py \
+            src/research/us_ranker_portfolio.py \
             src/research/us_x1_3_current_target.py \
             scripts/build_market_evidence.py \
             scripts/run_formal_refresh_transaction.py \

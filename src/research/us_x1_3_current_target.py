@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-import scripts.run_us_x1_1_rank_aware_sector_cap as sector_cap
+from src.research import us_ranker_portfolio as portfolio_rules
 from src.data.listing_lifecycle import ineligible_symbols
 from src.data.market_provider import load_provider_manifest
 from src.factors.model_contract import resolve_model_factor_inputs
@@ -268,8 +268,8 @@ def score_us_x1_3_current_target(
         raise USX13CurrentTargetError(str(exc)) from exc
     fitted = training.fitted
     scores = training.scores
-    ranked = sector_cap._ranked_day(scores.reset_index(), signal_ts)
-    selected, selection, _ = sector_cap._select_names(ranked, sectors, sector_cap=True)
+    ranked = portfolio_rules.ranked_day(scores.reset_index(), signal_ts)
+    selected, selection, _ = portfolio_rules.select_names(ranked, sectors, sector_cap=True)
     if len(selected) != 15:
         raise USX13CurrentTargetError("US x1.3 sector-cap selection did not fill 15 names")
     target = {instrument: 1.0 / 15.0 for instrument in selected}

@@ -257,10 +257,16 @@ def _default_sec_client() -> FrozenPoolSecClient | None:
     )
 
 
-def _build_factor_applicability(sec_dir: Path) -> dict[str, Any]:
+def _build_factor_applicability(
+    sec_dir: Path,
+    *,
+    pool_path: Path | None = None,
+    contract_path: Path | None = None,
+    include_pool_id: bool = False,
+) -> dict[str, Any]:
     coverage = json.loads((sec_dir / "coverage_report.json").read_text(encoding="utf-8"))
-    pool = yaml.safe_load(POOL.read_text(encoding="utf-8"))
-    factor_contract = yaml.safe_load(VALIDATION_CONTRACT.read_text(encoding="utf-8"))
+    pool = yaml.safe_load((pool_path or POOL).read_text(encoding="utf-8"))
+    factor_contract = yaml.safe_load((contract_path or VALIDATION_CONTRACT).read_text(encoding="utf-8"))
     policy = factor_contract["applicability"]
     ready = {
         str(row["symbol"]).upper()
@@ -298,6 +304,7 @@ def _build_factor_applicability(sec_dir: Path) -> dict[str, Any]:
         ),
         "research_only": True,
         "trade_ready": False,
+        **({"pool_id": pool["pool_id"]} if include_pool_id else {}),
         "membership_unchanged": True,
         "performance_based_selection": False,
         "source_factor_ready_symbols": sorted(ready),
