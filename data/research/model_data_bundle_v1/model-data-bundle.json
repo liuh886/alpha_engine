@@ -1,6 +1,6 @@
 {
-  "built_at": "2026-12-30T03:47:52+00:00",
-  "bundle_id": "4e40c41e732b8544603b70f9fd47d642e69716163bbe90ecdcc7ff82bbdeaa86",
+  "built_at": "2026-12-30T16:33:27+00:00",
+  "bundle_id": "5bf28a4f1745898e961572f8f7af65727b1a834d80f4a8c22b3b2d489f8de367",
   "components": [
     {
       "component_id": "corporate_actions.cn_selected_equities_v3",
@@ -207,23 +207,23 @@
       "coverage_ratio": 1.0,
       "details": {
         "benchmark": "000300",
-        "candidate_observation_cutoff": "2026-12-29",
+        "candidate_observation_cutoff": "2026-12-30",
         "candidate_observation_start": "2026-04-16",
         "promotion_blocker": null,
         "promotion_eligible": true,
-        "provider_identity_sha256": "52b645ae3fa336c1c402b1beb960f92247849d0ec0cf572dfe535246361deb45",
-        "requested_cutoff": "2026-12-29",
-        "retained_common_history_end": "2026-12-29",
+        "provider_identity_sha256": "46db019622195354fbc49e6b03234fdb261f5c7e6c0285f0af9b5f7c9a688b23",
+        "requested_cutoff": "2026-12-30",
+        "retained_common_history_end": "2026-12-30",
         "source_status": "selected_pool_price_refresh_ready",
         "terminal_history_symbols": []
       },
-      "evidence_cutoff": "2026-12-29",
+      "evidence_cutoff": "2026-12-30",
       "expected_symbol_count": 130,
       "first_date": "2026-04-16",
       "invalid_symbols": [],
-      "last_date": "2026-12-29",
+      "last_date": "2026-12-30",
       "manifest_path": "components/cn-selected-pool-prices.json",
-      "manifest_sha256": "b6c1c49e6479a3da26d968c513a43c32c06c55904526d3717575ba99e25912a9",
+      "manifest_sha256": "2b3341423d6f5a14636285120bcdcf0189a1a6c3235e4fc8e3c9af7c54efecf4",
       "market": "cn",
       "missing_symbols": [],
       "not_yet_applicable_symbols": [],
@@ -232,7 +232,6 @@
       "providers": [
         "AKSHARE",
         "AKSHARE_SINA",
-        "AKSHARE_SINA_FUND",
         "TENCENT_QFQ_HISTORY"
       ],
       "quarantined_symbols": [],
@@ -323,19 +322,19 @@
   "contract_id": "model_data_bundle_v1",
   "contract_path": "configs/data_contracts/model_data_bundle_v1.yaml",
   "contract_sha256": "a356f0576ea23058ab5ee08b6fc172715cce89f5244e56534a7b5c775dc368e0",
-  "evidence_cutoff": "2026-12-29",
+  "evidence_cutoff": "2026-12-30",
   "frontend_indexes": {
     "data_components": {
       "path": "data-components.json",
-      "sha256": "67708668e29e22d58ab3c96a82d8b7248c44a235bffaefb04d534798da3b1e36"
+      "sha256": "f57a95a8f155653d6011ebb1924457c7ce16e344d6150ad8c6002e2c3e50aff6"
     },
     "model_data_readiness": {
       "path": "model-data-readiness.json",
-      "sha256": "c8aa0815becadec2e66715233fd937f8022453381288241d6e78d6a72ea5b79b"
+      "sha256": "e102888c6b23e699bef4622199674a24097ce0c3f5a7de75b626eac48313215e"
     },
     "training_profiles": {
       "path": "training-profiles.json",
-      "sha256": "5dbf5c99756b56e778afd4dc902c12828ccda7ce56f4e89652e769160ef5e65a"
+      "sha256": "7090ea56d2f625b49dca45fa79c51c9fb796edc9ab95dc0df97953f925a01a9a"
     }
   },
   "research_only": true,
@@ -400,23 +399,23 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "000300",
-              "candidate_observation_cutoff": "2026-12-29",
+              "candidate_observation_cutoff": "2026-12-30",
               "candidate_observation_start": "2026-04-16",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "52b645ae3fa336c1c402b1beb960f92247849d0ec0cf572dfe535246361deb45",
-              "requested_cutoff": "2026-12-29",
-              "retained_common_history_end": "2026-12-29",
+              "provider_identity_sha256": "46db019622195354fbc49e6b03234fdb261f5c7e6c0285f0af9b5f7c9a688b23",
+              "requested_cutoff": "2026-12-30",
+              "retained_common_history_end": "2026-12-30",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": []
             },
-            "evidence_cutoff": "2026-12-29",
+            "evidence_cutoff": "2026-12-30",
             "expected_symbol_count": 130,
             "first_date": "2026-04-16",
             "invalid_symbols": [],
-            "last_date": "2026-12-29",
+            "last_date": "2026-12-30",
             "manifest_path": "components/cn-selected-pool-prices.json",
-            "manifest_sha256": "b6c1c49e6479a3da26d968c513a43c32c06c55904526d3717575ba99e25912a9",
+            "manifest_sha256": "2b3341423d6f5a14636285120bcdcf0189a1a6c3235e4fc8e3c9af7c54efecf4",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -425,7 +424,6 @@
             "providers": [
               "AKSHARE",
               "AKSHARE_SINA",
-              "AKSHARE_SINA_FUND",
               "TENCENT_QFQ_HISTORY"
             ],
             "quarantined_symbols": [],
@@ -506,23 +504,23 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "000300",
-              "candidate_observation_cutoff": "2026-12-29",
+              "candidate_observation_cutoff": "2026-12-30",
               "candidate_observation_start": "2026-04-16",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "52b645ae3fa336c1c402b1beb960f92247849d0ec0cf572dfe535246361deb45",
-              "requested_cutoff": "2026-12-29",
-              "retained_common_history_end": "2026-12-29",
+              "provider_identity_sha256": "46db019622195354fbc49e6b03234fdb261f5c7e6c0285f0af9b5f7c9a688b23",
+              "requested_cutoff": "2026-12-30",
+              "retained_common_history_end": "2026-12-30",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": []
             },
-            "evidence_cutoff": "2026-12-29",
+            "evidence_cutoff": "2026-12-30",
             "expected_symbol_count": 130,
             "first_date": "2026-04-16",
             "invalid_symbols": [],
-            "last_date": "2026-12-29",
+            "last_date": "2026-12-30",
             "manifest_path": "components/cn-selected-pool-prices.json",
-            "manifest_sha256": "b6c1c49e6479a3da26d968c513a43c32c06c55904526d3717575ba99e25912a9",
+            "manifest_sha256": "2b3341423d6f5a14636285120bcdcf0189a1a6c3235e4fc8e3c9af7c54efecf4",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -531,7 +529,6 @@
             "providers": [
               "AKSHARE",
               "AKSHARE_SINA",
-              "AKSHARE_SINA_FUND",
               "TENCENT_QFQ_HISTORY"
             ],
             "quarantined_symbols": [],
@@ -573,23 +570,23 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "000300",
-              "candidate_observation_cutoff": "2026-12-29",
+              "candidate_observation_cutoff": "2026-12-30",
               "candidate_observation_start": "2026-04-16",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "52b645ae3fa336c1c402b1beb960f92247849d0ec0cf572dfe535246361deb45",
-              "requested_cutoff": "2026-12-29",
-              "retained_common_history_end": "2026-12-29",
+              "provider_identity_sha256": "46db019622195354fbc49e6b03234fdb261f5c7e6c0285f0af9b5f7c9a688b23",
+              "requested_cutoff": "2026-12-30",
+              "retained_common_history_end": "2026-12-30",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": []
             },
-            "evidence_cutoff": "2026-12-29",
+            "evidence_cutoff": "2026-12-30",
             "expected_symbol_count": 130,
             "first_date": "2026-04-16",
             "invalid_symbols": [],
-            "last_date": "2026-12-29",
+            "last_date": "2026-12-30",
             "manifest_path": "components/cn-selected-pool-prices.json",
-            "manifest_sha256": "b6c1c49e6479a3da26d968c513a43c32c06c55904526d3717575ba99e25912a9",
+            "manifest_sha256": "2b3341423d6f5a14636285120bcdcf0189a1a6c3235e4fc8e3c9af7c54efecf4",
             "market": "cn",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -598,7 +595,6 @@
             "providers": [
               "AKSHARE",
               "AKSHARE_SINA",
-              "AKSHARE_SINA_FUND",
               "TENCENT_QFQ_HISTORY"
             ],
             "quarantined_symbols": [],

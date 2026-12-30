@@ -1,7 +1,7 @@
 {
-  "built_at": "2026-12-30T03:47:52+00:00",
-  "bundle_id": "4e40c41e732b8544603b70f9fd47d642e69716163bbe90ecdcc7ff82bbdeaa86",
-  "evidence_cutoff": "2026-12-29",
+  "built_at": "2026-12-30T16:33:27+00:00",
+  "bundle_id": "5bf28a4f1745898e961572f8f7af65727b1a834d80f4a8c22b3b2d489f8de367",
+  "evidence_cutoff": "2026-12-30",
   "research_only": true,
   "schema_version": "1.1",
   "source_receipts": [
