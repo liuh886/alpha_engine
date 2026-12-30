@@ -1,5 +1,18 @@
 # Structured 10D Research Paradigm
 
+## Current entry points
+
+Use the canonical validation command from the repository root. A custom
+window or alignment policy belongs in the YAML file selected by `--spec`.
+Both commands also accept `--root`, `--provider-uri` and `--output-dir`.
+
+| Retired command | Current command |
+| --- | --- |
+| `run_cn_10d_validation` | `python -m scripts.run_cn_feature_quality_validation` |
+| `run_rolling_daily_ranker_evidence`, `run_ranker_calibration_grid_evidence` | `python -m scripts.run_us_feature_quality_validation` |
+
+The remaining sections describe the original preparation-only implementation.
+
 ## Purpose
 
 This feature turns the existing fixed-10D research assumptions into a
@@ -61,7 +74,6 @@ The YAML refers to the canonical gate profile
 
 - It does not initialize Qlib.
 - It does not train or score a model.
-- It does not call `run_cn_10d_validation.py`.
 - It does not call `run_cn_feature_quality_validation.py`.
 - It does not copy evidence from another experiment.
 - It does not produce `data_readiness.json`,

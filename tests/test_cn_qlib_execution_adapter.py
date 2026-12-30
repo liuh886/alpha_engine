@@ -11,7 +11,7 @@ from typing import Any, Sequence
 import pandas as pd
 import pytest
 
-from scripts.run_cn_feature_quality_validation import _record_unhandled_failure
+from scripts.feature_quality_validation_common import record_unhandled_failure
 from src.research.cn_qlib_execution_adapter import execute_cn_qlib_plan
 from src.research.paradigm import ResearchParadigmSpec, load_research_paradigm_spec
 from src.research.research_artifacts import (
@@ -158,7 +158,8 @@ def test_unhandled_cli_failure_replaces_stale_prepared_status(tmp_path: Path) ->
         status="prepared",
         reason="contract prepared",
     )
-    _record_unhandled_failure(
+    record_unhandled_failure(
+        failed_stage="cn_qlib_execution",
         root=Path.cwd(),
         output_dir=tmp_path,
         experiment_id=experiment_id,
@@ -181,7 +182,8 @@ def test_unhandled_cli_failure_preserves_identity_failure(tmp_path: Path) -> Non
         failed_stage="execution_identity",
         reason="contract mismatch",
     )
-    _record_unhandled_failure(
+    record_unhandled_failure(
+        failed_stage="cn_qlib_execution",
         root=Path.cwd(),
         output_dir=tmp_path,
         experiment_id=experiment_id,

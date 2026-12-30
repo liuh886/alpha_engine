@@ -867,8 +867,11 @@ def test_cn_runner_has_no_fillna_zero() -> None:
     """CN 10D validation runner must not contain fillna(0.0) — no data fabrication."""
     from pathlib import Path
 
-    cn_runner = Path(__file__).parent.parent / "scripts" / "run_cn_10d_validation.py"
-    source = cn_runner.read_text(encoding="utf-8")
+    scripts = Path(__file__).parent.parent / "scripts"
+    source = "\n".join(
+        (scripts / name).read_text(encoding="utf-8")
+        for name in ("run_cn_feature_quality_validation.py", "feature_quality_validation_common.py")
+    )
     assert "fillna(0.0)" not in source, (
         "CN runner contains fillna(0.0) — remove data fabrication; "
         "use validate_no_nan_inputs from universe_robustness instead"

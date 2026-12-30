@@ -1383,6 +1383,33 @@
       "source_revision": "46c5cd8fcca7e1817e47f9fa569453bb4ac7944a",
       "source_git_blob_sha256": "23fbe48dddca8c7e8532d6d185cf251bfd11a3fb592e4185a5abdd843ead071f",
       "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "run_cn_10d_validation",
+      "path": "scripts/run_cn_10d_validation.py",
+      "reason": "Deprecated delegation only. Use scripts/run_cn_feature_quality_validation.py with a YAML spec.",
+      "retired_at": "2026-12-30",
+      "source_revision": "8f8c2cd2e5e7b96ed5f5c1919e72b8b8f96c1a1b",
+      "source_git_blob_sha256": "f1e1340485af976a23ede3765fc80a4b0682003efa673472f4d9cbfc2674cd39",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "run_rolling_daily_ranker_evidence",
+      "path": "scripts/run_rolling_daily_ranker_evidence.py",
+      "reason": "Deprecated delegation only. Use scripts/run_us_feature_quality_validation.py with a YAML spec.",
+      "retired_at": "2026-12-30",
+      "source_revision": "8f8c2cd2e5e7b96ed5f5c1919e72b8b8f96c1a1b",
+      "source_git_blob_sha256": "745bfc589c6a0d44aac4f333ce13de2327294398cb77c5ac2235c8aea13bb64a",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
+    },
+    {
+      "module": "run_ranker_calibration_grid_evidence",
+      "path": "scripts/run_ranker_calibration_grid_evidence.py",
+      "reason": "Deprecated delegation only. Use scripts/run_us_feature_quality_validation.py with a YAML spec.",
+      "retired_at": "2026-12-30",
+      "source_revision": "8f8c2cd2e5e7b96ed5f5c1919e72b8b8f96c1a1b",
+      "source_git_blob_sha256": "e6e5b8ea0482e8447a8f2dff9651aba3c6912eb68b5e0079f32a39553d5f5132",
+      "disposition": "deleted from runtime; source recoverable from Git revision"
     }
   ]
 }
