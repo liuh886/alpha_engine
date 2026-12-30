@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-import scripts.run_us_x1_1_rank_aware_sector_cap as sector_cap
+from src.research import us_ranker_portfolio as portfolio_rules
 from src.common.runtime_settings import PROJECT_ROOT
 from src.research.cross_sectional_experiment_runner import load_cross_sectional_experiment_spec
 from src.research.economics import relative_excess
@@ -344,7 +344,7 @@ def run_exact_us_ranker_portfolio_replay(
                 cost_bps=BASE_COST_BPS,
             ).to_dict()
             for cost_bps in (BASE_COST_BPS, STRESS_COST_BPS):
-                result, periods, _, selections, _ = sector_cap._evaluate(
+                result, periods, _, selections, _ = portfolio_rules.evaluate_historical(
                     _score_frame(scores),
                     returns_by_date,
                     benchmark_by_date,

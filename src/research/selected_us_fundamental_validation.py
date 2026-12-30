@@ -8,7 +8,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 import yaml
 
 from src.data.selected_us_pool_price_snapshot import (
@@ -18,6 +17,8 @@ from src.data.selected_us_pool_price_snapshot import (
 from src.research.latest_us_fundamental_validation import (
     CompressedSecHttpClient,
     FrozenPoolSecClient,
+    _build_factor_applicability as build_applicability,
+    _write_factor_eligible_fundamentals,
     _identity,
     _sha,
     _write_immutable,
@@ -60,71 +61,9 @@ def _default_sec_client() -> FrozenPoolSecClient | None:
 
 
 def _build_factor_applicability(sec_dir: Path) -> dict[str, Any]:
-    coverage = json.loads((sec_dir / "coverage_report.json").read_text(encoding="utf-8"))
-    pool = yaml.safe_load(POOL.read_text(encoding="utf-8"))
-    factor_contract = yaml.safe_load(VALIDATION_CONTRACT.read_text(encoding="utf-8"))
-    policy = factor_contract["applicability"]
-    ready = {
-        str(row["symbol"]).upper()
-        for row in coverage.get("rows", [])
-        if row.get("factor_ready") is True
-    }
-    minimum_per_basket = int(policy["minimum_ready_symbols_per_active_basket"])
-    baskets: dict[str, Any] = {}
-    eligible: set[str] = set()
-    for basket, metadata in pool["baskets"].items():
-        members = [str(symbol).upper() for symbol in metadata["symbols"]]
-        ready_members = sorted(set(members) & ready)
-        active = len(ready_members) >= minimum_per_basket
-        if active:
-            eligible.update(ready_members)
-        baskets[str(basket)] = {
-            "members": members,
-            "factor_ready_symbols": ready_members,
-            "active_for_factor": active,
-            "reason": None if active else "INSUFFICIENT_FACTOR_READY_PEERS",
-        }
-    active_baskets = sorted(basket for basket, row in baskets.items() if row["active_for_factor"])
-    minimum_active = int(policy["minimum_active_baskets"])
-    all_members = {
-        str(symbol).upper()
-        for metadata in pool["baskets"].values()
-        for symbol in metadata["symbols"]
-    }
-    result = {
-        "schema_version": "1.0",
-        "decision": (
-            "fundamental_factor_applicability_ready"
-            if len(active_baskets) >= minimum_active
-            else "fundamental_factor_applicability_blocked"
-        ),
-        "research_only": True,
-        "trade_ready": False,
-        "pool_id": pool["pool_id"],
-        "membership_unchanged": True,
-        "performance_based_selection": False,
-        "source_factor_ready_symbols": sorted(ready),
-        "factor_eligible_symbols": sorted(eligible),
-        "factor_not_applicable_symbols": sorted(all_members - eligible),
-        "active_baskets": active_baskets,
-        "active_basket_count": len(active_baskets),
-        "minimum_active_baskets": minimum_active,
-        "minimum_ready_symbols_per_active_basket": minimum_per_basket,
-        "baskets": baskets,
-    }
-    _write_immutable(sec_dir / "factor_applicability.json", result)
-    return result
-
-
-def _write_factor_eligible_fundamentals(sec_dir: Path, eligible_symbols: set[str]) -> Path:
-    source = pd.read_csv(sec_dir / "fundamentals.csv", dtype={"symbol": "string"})
-    source["symbol"] = source["symbol"].astype(str).str.upper()
-    eligible = source[source["symbol"].isin(eligible_symbols)].copy()
-    if eligible.empty:
-        raise ValueError("factor applicability produced no eligible fundamentals")
-    path = sec_dir / "factor_eligible_fundamentals.csv"
-    eligible.to_csv(path, index=False)
-    return path
+    return build_applicability(
+        sec_dir, pool_path=POOL, contract_path=VALIDATION_CONTRACT, include_pool_id=True,
+    )
 
 
 def run_selected_us_fundamental_validation(

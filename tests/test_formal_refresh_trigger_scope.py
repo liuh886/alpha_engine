@@ -281,3 +281,10 @@ def test_private_factor_publication_is_bound_to_main_and_one_scoped_step() -> No
         assert WORKFLOW.read_text(encoding="utf-8").count("secrets." + key) == 1
     assert "CLOUDFLARE_API_TOKEN" not in str((build, writer))
     assert "FACTOR_API_TOKEN" not in str((build, writer))
+
+
+def test_us_ranker_refresh_tracks_shared_selection_not_experiment_script() -> None:
+    for workflow in (WORKFLOW, CI_WORKFLOW, Path(".github/workflows/ranker-10d-current-target.yml")):
+        triggers = workflow.read_text(encoding="utf-8").split("jobs:", 1)[0]
+        assert '"src/research/us_ranker_portfolio.py"' in triggers
+        assert '"scripts/run_us_x1_1_rank_aware_sector_cap.py"' not in triggers

@@ -20,6 +20,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from src.research.us_ranker_portfolio import (
+    REBALANCE_DAYS,
+    historical_period,
+    historical_return_weights as _effective_return_weights,
+    max_drawdown as _max_drawdown,
+    rank_day as _rank_day,
+)
 from src.research.qlib_execution_common import normalize_qlib_frame_index
 from src.research.us_qlib_execution_adapter import QlibUSExecutionRuntime
 
@@ -27,7 +34,6 @@ RETURN_EXPRESSION = "Ref($close, -10) / $close - 1"
 EXPECTED_PROVIDER = "5c09d0fbc8348e182ce8829c44d43d96aaae4ed8a2c2ba8901e69034a7c6aa95"
 EXPECTED_SCORE_SHA256 = "3e4390f38615118ab3ae0218e0d4df7855a82654b829584db47520685b7b0301"
 WINDOW = "2025H1"
-REBALANCE_DAYS = 10
 COST_STRESS_BPS = (20, 40, 60)
 RECURRING_NAMES = ("AAOI", "AEHR", "BE", "IREN", "TYGO")
 
@@ -104,16 +110,6 @@ def load_scores(path: Path) -> pd.DataFrame:
     return frame.sort_values(["datetime", "instrument"], kind="mergesort").reset_index(
         drop=True
     )
-
-
-def _rank_day(frame: pd.DataFrame) -> pd.DataFrame:
-    ranked = frame.sort_values(
-        ["score", "instrument"],
-        ascending=[False, True],
-        kind="mergesort",
-    ).copy()
-    ranked["rank"] = np.arange(1, len(ranked) + 1, dtype=int)
-    return ranked
 
 
 def _cap_weights(weights: pd.Series, cap: float) -> pd.Series:
@@ -224,37 +220,6 @@ def _return_lookup(frame: pd.DataFrame) -> dict[pd.Timestamp, dict[str, float]]:
     return rows
 
 
-def _max_drawdown(nav: list[float]) -> float:
-    values = np.asarray(nav, dtype=float)
-    return float((values / np.maximum.accumulate(values) - 1).min())
-
-
-def _effective_return_weights(
-    target: dict[str, float],
-    available_returns: dict[str, float],
-) -> dict[str, float]:
-    """Match canonical PortfolioIntent handling of missing forward returns.
-
-    The target gross exposure is preserved, while names without a valid return
-    are excluded and the remaining target weights are proportionally
-    re-normalized. For the ordinary fully invested baseline this is exactly the
-    legacy `valid_weight / total_valid_weight` rule.
-    """
-
-    gross_target = float(sum(target.values()))
-    valid = {
-        name: weight
-        for name, weight in target.items()
-        if name in available_returns and np.isfinite(available_returns[name])
-    }
-    valid_total = float(sum(valid.values()))
-    if gross_target <= 0 or valid_total <= 0:
-        return {}
-    return {
-        name: weight / valid_total * gross_target for name, weight in valid.items()
-    }
-
-
 def _evaluate(
     scores: pd.DataFrame,
     returns: dict[pd.Timestamp, dict[str, float]],
@@ -284,17 +249,11 @@ def _evaluate(
         initial_vol, _, qqq_trend = _stats(closes, date, initial_names)
         target_series = _weights(ranked, spec, initial_vol, qqq_trend)
         target = {str(name): float(weight) for name, weight in target_series.items()}
-        names = sorted(set(holdings) | set(target))
-        deltas = {name: target.get(name, 0.0) - holdings.get(name, 0.0) for name in names}
-        abs_delta = sum(abs(value) for value in deltas.values())
-        turnover = abs_delta / 2
-        cost = turnover * cost_bps / 10_000
         date_returns = returns.get(date, {})
-        effective_weights = _effective_return_weights(target, date_returns)
-        gross_return = sum(
-            weight * date_returns[name] for name, weight in effective_weights.items()
+        deltas, abs_delta, turnover, cost, effective_weights, gross_return, net_return = historical_period(
+            holdings, target, date_returns, cost_bps
         )
-        net_return = gross_return - cost
+        names = list(deltas)
         benchmark_return = float(benchmark.get(date, 0.0))
         nav.append(nav[-1] * (1 + net_return))
         benchmark_nav.append(benchmark_nav[-1] * (1 + benchmark_return))

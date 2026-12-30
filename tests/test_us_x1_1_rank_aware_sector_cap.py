@@ -216,3 +216,16 @@ def test_file_manifest_is_stable(tmp_path: Path) -> None:
     second = _file_manifest(tmp_path)
     assert first == second
     assert set(first) == {"a.txt", "b.txt"}
+
+
+def test_historical_missing_return_does_not_change_target_or_trading_cost() -> None:
+    from src.research.us_ranker_portfolio import historical_period
+
+    target = {"A": 0.5, "C": 0.5}
+    period = historical_period({"A": 0.5, "B": 0.5}, target, {"A": 0.1}, 20)
+    assert target == {"A": 0.5, "C": 0.5}
+    assert period.effective_weights == {"A": 1.0}
+    assert period.deltas == {"A": 0.0, "B": -0.5, "C": 0.5}
+    assert period.turnover == 0.5
+    assert period.cost == 0.001
+    assert period.net_return == 0.099
