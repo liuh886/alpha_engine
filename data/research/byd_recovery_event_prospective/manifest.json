@@ -7,10 +7,10 @@
   "first_signal_date": "2026-08-10",
   "historical_retuning_allowed": false,
   "hold_common_open_eligible_sessions": 20,
-  "last_signal_date": "2026-12-30",
+  "last_signal_date": "2026-12-31",
   "launch_after": "2026-08-10",
-  "ledger_sha256": "2b5cbe886a5646ea7b4673379e80156c5c502a5f7c5f739031d13aadd5082a2f",
-  "observation_count": 97,
+  "ledger_sha256": "73e6ad0e260453be995aff764d7f394a7e54765da7e095c750e7591ccca2fd89",
+  "observation_count": 98,
   "observation_sha256": {
     "2026-08-10": "1c0672ec303115c8361979a2c3a01340d9f8e621446e0d805e74b2d4aacfd097",
     "2026-08-11": "d7cd94ef15f891c69820a4d33855dff6d226e9acb5d13717a24603eb6baa40f5",
@@ -108,7 +108,8 @@
     "2026-12-25": "130c066322687828a510bbeb78e11fa0b664164b1ac418e1e16a689c669e1d86",
     "2026-12-28": "8d332458ea0fcf83ebec65a302cd654eefe1e18d087d3003f2948fa79f3a3648",
     "2026-12-29": "115db84e081d983da2dfd6ca26479494754bb2b566175e1c29935cc3f4b3cb6c",
-    "2026-12-30": "1d5e8f36809dd7434f076e0f865e92917a9d794ca3b26c4fa9a1e63864987f16"
+    "2026-12-30": "1d5e8f36809dd7434f076e0f865e92917a9d794ca3b26c4fa9a1e63864987f16",
+    "2026-12-31": "ed252dce9f088ed052a1019f6b8112320caff39976175bf368406165482318e6"
   },
   "outcome_count": 0,
   "outcome_sha256": {},
@@ -116,7 +117,7 @@
   "provider_fallback": false,
   "research_only": true,
   "schema_version": "byd_recovery_event_prospective_v1",
-  "scorecard_sha256": "33261fa2d46c8e9897ff31de49731a218be6cd73ce1de5319b102b2ec151822b",
+  "scorecard_sha256": "67ac272bba588fae7183b20e735ff451d8f9391a7911e80629754202d1db6844",
   "shadow_only": true,
   "source_stores": [
     "data/research/byd_prospective_shadow",
