@@ -1,6 +1,6 @@
 {
-  "built_at": "2026-12-31T16:48:24+00:00",
-  "bundle_id": "da04e3f02abdc6e5f923d03a2924ccbb5e6213acb9d5039391708c6a7cade1c7",
+  "built_at": "2027-01-01T04:03:55+00:00",
+  "bundle_id": "ee2d3ed245c0441bf7b3542e90c5d69cf5e932452d5562bb664e9be7b91993d8",
   "components": [
     {
       "component_id": "corporate_actions.cn_selected_equities_v3",
@@ -246,25 +246,25 @@
       "coverage_ratio": 1.0,
       "details": {
         "benchmark": "QQQ",
-        "candidate_observation_cutoff": "2026-12-30",
+        "candidate_observation_cutoff": "2026-12-31",
         "candidate_observation_start": "2025-06-05",
         "promotion_blocker": null,
         "promotion_eligible": true,
-        "provider_identity_sha256": "ff597d0e64248be22bfb5d1b2ee189a31714ac2927eaa6279c4ba6183cf423c8",
-        "requested_cutoff": "2026-12-30",
+        "provider_identity_sha256": "fc2d34e29e51935dbae0daa06d79e86fe85cb585e7716c4e4e3aa2bd35ab50cd",
+        "requested_cutoff": "2026-12-31",
         "retained_common_history_end": "2026-08-04",
         "source_status": "selected_pool_price_refresh_ready",
         "terminal_history_symbols": [
           "EA"
         ]
       },
-      "evidence_cutoff": "2026-12-30",
+      "evidence_cutoff": "2026-12-31",
       "expected_symbol_count": 87,
       "first_date": "2025-06-05",
       "invalid_symbols": [],
-      "last_date": "2026-12-30",
+      "last_date": "2026-12-31",
       "manifest_path": "components/us-selected-pool-prices.json",
-      "manifest_sha256": "6d19f308cbc4855d41351565c3454c96cb41048c611d79cad85e8d4ee22e6d27",
+      "manifest_sha256": "e5c03eb8bb90d40fddd8e04b5508030336e21026005c55cc536cac304a6e0ed3",
       "market": "us",
       "missing_symbols": [],
       "not_yet_applicable_symbols": [],
@@ -326,15 +326,15 @@
   "frontend_indexes": {
     "data_components": {
       "path": "data-components.json",
-      "sha256": "d0edbe4490d9300bd390b98de1cd7da6cc5dce13933e8141555dc9d048e46d47"
+      "sha256": "d00cb732b204ba94aea9dbecbb85ebc845a73510182977e2ae446e67a41641df"
     },
     "model_data_readiness": {
       "path": "model-data-readiness.json",
-      "sha256": "6cb07ff1d7ade869c6b733934b8e5d00c18f525e3efa1478d8ebb2baeffb681e"
+      "sha256": "e754eccdc3f140b19bcdede3b426665268ab0f2d33f6849aff7856f42bee8d03"
     },
     "training_profiles": {
       "path": "training-profiles.json",
-      "sha256": "a76bad1edf37354f082f62a8ae17603c72f4422e38f4b56b1d46f11441572078"
+      "sha256": "2024aa720889e4f0617bd6c580bdc7012f0d56ad82648d413c2b370e5fc04db1"
     }
   },
   "research_only": true,
@@ -817,25 +817,25 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "QQQ",
-              "candidate_observation_cutoff": "2026-12-30",
+              "candidate_observation_cutoff": "2026-12-31",
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ff597d0e64248be22bfb5d1b2ee189a31714ac2927eaa6279c4ba6183cf423c8",
-              "requested_cutoff": "2026-12-30",
+              "provider_identity_sha256": "fc2d34e29e51935dbae0daa06d79e86fe85cb585e7716c4e4e3aa2bd35ab50cd",
+              "requested_cutoff": "2026-12-31",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": [
                 "EA"
               ]
             },
-            "evidence_cutoff": "2026-12-30",
+            "evidence_cutoff": "2026-12-31",
             "expected_symbol_count": 87,
             "first_date": "2025-06-05",
             "invalid_symbols": [],
-            "last_date": "2026-12-30",
+            "last_date": "2026-12-31",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "6d19f308cbc4855d41351565c3454c96cb41048c611d79cad85e8d4ee22e6d27",
+            "manifest_sha256": "e5c03eb8bb90d40fddd8e04b5508030336e21026005c55cc536cac304a6e0ed3",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -915,25 +915,25 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "QQQ",
-              "candidate_observation_cutoff": "2026-12-30",
+              "candidate_observation_cutoff": "2026-12-31",
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ff597d0e64248be22bfb5d1b2ee189a31714ac2927eaa6279c4ba6183cf423c8",
-              "requested_cutoff": "2026-12-30",
+              "provider_identity_sha256": "fc2d34e29e51935dbae0daa06d79e86fe85cb585e7716c4e4e3aa2bd35ab50cd",
+              "requested_cutoff": "2026-12-31",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": [
                 "EA"
               ]
             },
-            "evidence_cutoff": "2026-12-30",
+            "evidence_cutoff": "2026-12-31",
             "expected_symbol_count": 87,
             "first_date": "2025-06-05",
             "invalid_symbols": [],
-            "last_date": "2026-12-30",
+            "last_date": "2026-12-31",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "6d19f308cbc4855d41351565c3454c96cb41048c611d79cad85e8d4ee22e6d27",
+            "manifest_sha256": "e5c03eb8bb90d40fddd8e04b5508030336e21026005c55cc536cac304a6e0ed3",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -1037,25 +1037,25 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "QQQ",
-              "candidate_observation_cutoff": "2026-12-30",
+              "candidate_observation_cutoff": "2026-12-31",
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ff597d0e64248be22bfb5d1b2ee189a31714ac2927eaa6279c4ba6183cf423c8",
-              "requested_cutoff": "2026-12-30",
+              "provider_identity_sha256": "fc2d34e29e51935dbae0daa06d79e86fe85cb585e7716c4e4e3aa2bd35ab50cd",
+              "requested_cutoff": "2026-12-31",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": [
                 "EA"
               ]
             },
-            "evidence_cutoff": "2026-12-30",
+            "evidence_cutoff": "2026-12-31",
             "expected_symbol_count": 87,
             "first_date": "2025-06-05",
             "invalid_symbols": [],
-            "last_date": "2026-12-30",
+            "last_date": "2026-12-31",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "6d19f308cbc4855d41351565c3454c96cb41048c611d79cad85e8d4ee22e6d27",
+            "manifest_sha256": "e5c03eb8bb90d40fddd8e04b5508030336e21026005c55cc536cac304a6e0ed3",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],
@@ -1104,25 +1104,25 @@
             "coverage_ratio": 1.0,
             "details": {
               "benchmark": "QQQ",
-              "candidate_observation_cutoff": "2026-12-30",
+              "candidate_observation_cutoff": "2026-12-31",
               "candidate_observation_start": "2025-06-05",
               "promotion_blocker": null,
               "promotion_eligible": true,
-              "provider_identity_sha256": "ff597d0e64248be22bfb5d1b2ee189a31714ac2927eaa6279c4ba6183cf423c8",
-              "requested_cutoff": "2026-12-30",
+              "provider_identity_sha256": "fc2d34e29e51935dbae0daa06d79e86fe85cb585e7716c4e4e3aa2bd35ab50cd",
+              "requested_cutoff": "2026-12-31",
               "retained_common_history_end": "2026-08-04",
               "source_status": "selected_pool_price_refresh_ready",
               "terminal_history_symbols": [
                 "EA"
               ]
             },
-            "evidence_cutoff": "2026-12-30",
+            "evidence_cutoff": "2026-12-31",
             "expected_symbol_count": 87,
             "first_date": "2025-06-05",
             "invalid_symbols": [],
-            "last_date": "2026-12-30",
+            "last_date": "2026-12-31",
             "manifest_path": "components/us-selected-pool-prices.json",
-            "manifest_sha256": "6d19f308cbc4855d41351565c3454c96cb41048c611d79cad85e8d4ee22e6d27",
+            "manifest_sha256": "e5c03eb8bb90d40fddd8e04b5508030336e21026005c55cc536cac304a6e0ed3",
             "market": "us",
             "missing_symbols": [],
             "not_yet_applicable_symbols": [],

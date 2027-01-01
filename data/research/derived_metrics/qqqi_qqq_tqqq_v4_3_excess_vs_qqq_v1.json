@@ -8,14 +8,14 @@
     "source_identity": {
       "bundle_id": "qqqi_qqq_tqqq_sgov_vix_vxn_strategy_data_v1",
       "component_id": "strategy.qqqi_qqq_tqqq_sgov_vix_vxn_v1",
-      "component_manifest_sha256": "413f7b27accba2206e4786bc500542f1eb710ac5413ee1dd3ea47dfc12b11d07",
+      "component_manifest_sha256": "b30c6694e3ec885809728bbfd8078f5954c364efd5e08db1656efa2f2f54d14d",
       "data_mode": "governed_strategy_data_bundle",
       "first_date": "2010-01-04",
-      "last_date": "2026-12-30",
+      "last_date": "2026-12-31",
       "path": "canonical/QQQ.csv",
       "provider": "yfinance",
-      "rows": 4274,
-      "sha256": "c9181e339fd426ff851760cf1b0c668df4b49655b372df868318b01daa33f594",
+      "rows": 4275,
+      "sha256": "ffe3083588ff0f80e411f6f97229c3a6a891515e00c947fd01c542433d1bbfe8",
       "source_role": "tradable"
     }
   },
@@ -36,30 +36,30 @@
     {
       "bytes": 3331,
       "manifest_section": null,
-      "path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_30/manifest.json",
+      "path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_31/manifest.json",
       "role": "formal_manifest",
-      "sha256": "af8dc41a823143294d06df1f4563cf90a89560991ad5574fc8c94098b027699b"
+      "sha256": "b48a27114c6dfe39d02f008a380aeef91c450c5cfbe6b7694d6875095c69ffb0"
     },
     {
       "bytes": 5041,
       "manifest_section": "summary",
-      "path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_30/summary.json",
+      "path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_31/summary.json",
       "role": "formal_summary",
-      "sha256": "0c5d833ee03a3856523b35053299a389c14480bf778202cb00da27f0a0b2a933"
+      "sha256": "ca772528e74baaeb3fb1a3a28130b8fde69957e929b06a2c0eb3e89df239a1ca"
     },
     {
-      "bytes": 408718,
+      "bytes": 409313,
       "manifest_section": "performance",
-      "path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_30/performance.json",
+      "path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_31/performance.json",
       "role": "formal_performance",
-      "sha256": "65b62412383b9c69cea5f85610eac88bd707d441691ae35519b8aa92b14f94b2"
+      "sha256": "550fcfc9187587d05c22e6a7d5ff2f2a4b5b79c71b0cb67d2beaea945bf60d37"
     },
     {
       "bytes": 5516,
       "manifest_section": "lineage",
-      "path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_30/lineage.json",
+      "path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_31/lineage.json",
       "role": "formal_lineage",
-      "sha256": "109beb23cddaa3b8ad9831dafa95c4db5c69cc88528c6b65d7673b2c7cd9d85a"
+      "sha256": "449f28be51feadb8c2de1a44d5fa46ada7107387604310d812d3d8239fd4f5ae"
     }
   ],
   "method": {
@@ -77,37 +77,37 @@
   "reconciliation": {
     "benchmark_return_absolute_difference": 0.0,
     "sealed_summary_modified": false,
-    "summary_benchmark_return": 0.6092023967477456,
+    "summary_benchmark_return": 0.5900500692587194,
     "summary_excess_return_availability": "not_retained",
-    "summary_sample_count": 732,
-    "summary_total_return": 0.8795211871346698,
+    "summary_sample_count": 733,
+    "summary_total_return": 0.8589737341322865,
     "tolerance": 1e-12,
     "total_return_absolute_difference": 0.0
   },
   "result": {
-    "benchmark_cumulative_return": 0.6092023967477456,
-    "excess_return": 0.16798308959348307,
-    "strategy_cumulative_return": 0.8795211871346698
+    "benchmark_cumulative_return": 0.5900500692587194,
+    "excess_return": 0.1691290545328168,
+    "strategy_cumulative_return": 0.8589737341322865
   },
   "schema_version": "1.0",
   "strategy": {
-    "bundle_id": "481288e73c9819d3a9fbe560a681e88e9a11edf55af8f9a22a83ae60c2185151",
-    "generated_at": "2026-12-31T03:47:37Z",
-    "manifest_path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_30/manifest.json",
-    "manifest_sha256": "af8dc41a823143294d06df1f4563cf90a89560991ad5574fc8c94098b027699b",
+    "bundle_id": "0cd7a82bd61458eb43fb2bc4e2d67a7ea02439077a8cae7f05dd3329e624c9f6",
+    "generated_at": "2027-01-01T03:55:04Z",
+    "manifest_path": "data/research/formal_model_runs/qqq_rotation/qqqi_qqq_tqqq_v4_3/qqqi_qqq_tqqq_v4_3-through-2026_12_31/manifest.json",
+    "manifest_sha256": "b48a27114c6dfe39d02f008a380aeef91c450c5cfbe6b7694d6875095c69ffb0",
     "model_family_id": "qqq_rotation",
     "model_kind": "rules_based_allocation",
     "model_version_id": "qqqi_qqq_tqqq_v4_3",
     "publication_status": "accepted_formal_baseline",
-    "run_id": "qqqi_qqq_tqqq_v4_3-through-2026_12_30"
+    "run_id": "qqqi_qqq_tqqq_v4_3-through-2026_12_31"
   },
   "window": {
-    "declared_end": "2026-12-29",
+    "declared_end": "2026-12-30",
     "declared_start": "2024-01-30",
-    "evidence_cutoff": "2026-12-30",
+    "evidence_cutoff": "2026-12-31",
     "holding_end_offset_sessions": 1,
-    "observation_count": 732,
-    "observed_end": "2026-12-29",
+    "observation_count": 733,
+    "observed_end": "2026-12-30",
     "observed_start": "2024-01-30",
     "price_basis": "governed_adjusted_open",
     "trace_frequency": "daily_open_to_open"
